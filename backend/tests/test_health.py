@@ -1,8 +1,10 @@
+from unittest.mock import AsyncMock
+
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.session import get_db_session
-from app.main import app
+from app.main import app, engine
 
 client = TestClient(app)
 
@@ -61,3 +63,13 @@ def test_readiness_endpoint_returns_503_when_database_is_unavailable() -> None:
 
     assert response.status_code == 503
     assert response.json() == {"detail": "Database is unavailable"}
+
+
+def test_lifespan_disposes_database_engine(monkeypatch) -> None:
+    dispose = AsyncMock()
+    monkeypatch.setattr(engine, "dispose", dispose)
+
+    with TestClient(app):
+        pass
+
+    dispose.assert_awaited_once()
