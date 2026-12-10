@@ -1,8 +1,26 @@
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import SQLAlchemyError
 
+from app.db.session import get_db_session
 from app.main import app
 
 client = TestClient(app)
+
+
+class FakeSession:
+    def __init__(self, error: SQLAlchemyError | None = None) -> None:
+        self.error = error
+
+    async def execute(self, statement: object) -> None:
+        if self.error is not None:
+            raise self.error
+
+
+def override_db_session(session: FakeSession):
+    async def dependency():
+        yield session
+
+    return dependency
 
 
 def test_root_returns_api_information() -> None:
@@ -18,3 +36,28 @@ def test_liveness_endpoint_returns_ok() -> None:
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_readiness_endpoint_returns_ok_when_database_is_available() -> None:
+    app.dependency_overrides[get_db_session] = override_db_session(FakeSession())
+
+    try:
+        response = client.get("/api/v1/health/ready")
+    finally:
+        app.dependency_overrides.pop(get_db_session, None)
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "database": "connected"}
+
+
+def test_readiness_endpoint_returns_503_when_database_is_unavailable() -> None:
+    session = FakeSession(error=SQLAlchemyError("database unavailable"))
+    app.dependency_overrides[get_db_session] = override_db_session(session)
+
+    try:
+        response = client.get("/api/v1/health/ready")
+    finally:
+        app.dependency_overrides.pop(get_db_session, None)
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Database is unavailable"}
