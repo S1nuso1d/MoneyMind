@@ -1,13 +1,27 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from app.api.routes.health import router as health_router
 from app.core.config import settings
+from app.db.session import engine
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    try:
+        yield
+    finally:
+        await engine.dispose()
+
 
 app = FastAPI(
     title=settings.app_name,
     description="Personal finance management platform.",
     version="0.1.0",
     debug=settings.debug,
+    lifespan=lifespan,
 )
 
 app.include_router(health_router, prefix=settings.api_v1_prefix)
