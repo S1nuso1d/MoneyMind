@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Depends
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,7 +16,7 @@ async def liveness_check() -> dict[str, str]:
 
 @router.get("/ready", summary="Check whether the API can access its database")
 async def readiness_check(
-    session: AsyncSession = Depends(get_db_session),
+    session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> dict[str, str]:
     await session.execute(text("SELECT 1"))
     return {"status": "ok", "database": "connected"}
