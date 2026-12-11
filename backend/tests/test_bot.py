@@ -7,6 +7,7 @@ from pydantic import SecretStr
 from app.bot import handlers, main
 from app.bot.handlers import help_handler, router, start_handler
 from app.bot.main import create_dispatcher, run_bot
+from app.bot.users import get_or_create_user
 
 
 class FakeSession:
@@ -109,3 +110,25 @@ def test_main_runs_async_entry_point(monkeypatch: pytest.MonkeyPatch) -> None:
     main.main()
 
     run.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_run_bot_rejects_blank_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main.settings, "telegram_bot_token", SecretStr("   "))
+
+    with pytest.raises(RuntimeError, match="TELEGRAM_BOT_TOKEN"):
+        await run_bot()
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_user_raises_if_user_cannot_be_loaded() -> None:
+    session = SimpleNamespace(
+        execute=AsyncMock(),
+        scalar=AsyncMock(return_value=None),
+    )
+
+    with pytest.raises(RuntimeError, match="registration failed"):
+        await get_or_create_user(session, 987654321)
+
+    session.execute.assert_awaited_once()
+    session.scalar.assert_awaited_once()
