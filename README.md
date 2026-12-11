@@ -39,7 +39,10 @@ backend/
     api/routes/       # HTTP endpoints
     core/             # Application configuration
     db/               # Database engine and sessions
+    bot/              # Telegram bot handlers and polling entry point
+    models/           # SQLAlchemy models
     main.py           # FastAPI application
+  alembic/            # Database migrations
   tests/
   Dockerfile
   pyproject.toml
@@ -75,13 +78,31 @@ docker-compose.yml
    cp .env.example .env
    ```
 
-3. Start the API and PostgreSQL:
+3. (Optional) Configure Telegram bot access. Create a bot with [@BotFather](https://t.me/BotFather) and add its token to `.env`:
 
-   ```bash
-   docker compose up --build
+   ```dotenv
+   TELEGRAM_BOT_TOKEN=your-telegram-bot-token
    ```
 
-4. Open the API documentation:
+   Keep this token private. Do not commit `.env` or share the token publicly.
+
+4. Start PostgreSQL and the API:
+
+   ```bash
+   docker compose up --build -d
+   docker compose exec api alembic upgrade head
+   ```
+
+5. If you configured the Telegram token, start the bot profile:
+
+   ```bash
+   docker compose --profile telegram up --build -d
+   docker compose logs -f bot
+   ```
+
+   Send `/start` to your bot in Telegram. The first launch creates a user record; repeated `/start` commands reuse the same account.
+
+6. Open the API documentation:
 
    - Swagger UI: http://localhost:8000/docs
    - ReDoc: http://localhost:8000/redoc
@@ -102,7 +123,7 @@ python -m pytest
 
 ## Development status
 
-🚧 Under active development. The initial milestone establishes the FastAPI application, configuration, PostgreSQL connection, Docker environment, and basic health checks.
+🚧 Under active development. The backend foundation, PostgreSQL user model, and initial Telegram bot registration flow are implemented. Financial transactions, budgets, analytics, and the Mini App are planned next.
 
 ## License
 
