@@ -21,7 +21,9 @@ class FakeSession:
 
 
 @pytest.mark.asyncio
-async def test_start_handler_registers_user_and_sends_welcome(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_start_handler_registers_user_and_sends_welcome(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     register_user = AsyncMock()
     monkeypatch.setattr(handlers, "get_or_create_user", register_user)
     monkeypatch.setattr(handlers, "AsyncSessionFactory", FakeSession)
