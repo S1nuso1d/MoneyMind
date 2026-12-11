@@ -34,6 +34,7 @@ services:
         condition: service_healthy
 
   bot:
+    profiles: ["telegram"]
     build:
       context: ./backend
     container_name: moneymind-bot
