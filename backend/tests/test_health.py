@@ -67,7 +67,7 @@ def test_readiness_endpoint_returns_503_when_database_is_unavailable() -> None:
 
 def test_lifespan_disposes_database_engine(monkeypatch) -> None:
     dispose = AsyncMock()
-    monkeypatch.setattr(engine, "dispose", dispose)
+    monkeypatch.setattr(type(engine), "dispose", dispose)
 
     with TestClient(app):
         pass
