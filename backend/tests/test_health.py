@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.core.config import settings
 from app.db.session import get_db_session
 from app.main import app, engine
 
@@ -29,8 +30,17 @@ def test_root_returns_api_information() -> None:
     response = client.get("/")
 
     assert response.status_code == 200
-    assert response.json()["name"] == "MoneyMind API"
+    assert response.json()["name"] == settings.app_name
     assert response.json()["status"] == "running"
+
+
+def test_root_uses_configured_app_name(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "app_name", "MoneyMind Test API")
+
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert response.json()["name"] == "MoneyMind Test API"
 
 
 def test_liveness_endpoint_returns_ok() -> None:
