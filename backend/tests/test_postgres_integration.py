@@ -1,4 +1,5 @@
 import os
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -6,7 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.models import User
+from app.models import Account, User
 
 
 @pytest.mark.asyncio
@@ -37,6 +38,21 @@ async def test_postgres_connection_and_user_persistence() -> None:
             assert user.id is not None
             assert user.created_at.tzinfo is not None
             assert user.updated_at.tzinfo is not None
+
+            account = Account(
+                user_id=user.id,
+                name="Main account",
+                currency="EUR",
+                opening_balance=Decimal("1250.5000"),
+            )
+            session.add(account)
+            await session.commit()
+            await session.refresh(account)
+
+            assert account.id is not None
+            assert account.opening_balance == Decimal("1250.5000")
+            assert account.created_at.tzinfo is not None
+            assert account.updated_at.tzinfo is not None
 
         async with session_factory() as session:
             session.add(User(telegram_id=telegram_id))
