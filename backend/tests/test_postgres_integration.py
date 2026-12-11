@@ -1,12 +1,16 @@
 import os
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.models import User
 
 
 @pytest.mark.asyncio
-async def test_postgres_connection_and_async_session() -> None:
+async def test_postgres_connection_and_user_persistence() -> None:
     database_url = os.getenv("TEST_DATABASE_URL")
     if not database_url:
         pytest.skip("TEST_DATABASE_URL is not configured")
@@ -17,12 +21,26 @@ async def test_postgres_connection_and_async_session() -> None:
     try:
         async with engine.connect() as connection:
             result = await connection.scalar(text("SELECT 1"))
+            database_name = await connection.scalar(text("SELECT current_database()"))
 
         assert result == 1
+        assert database_name == "moneymind_test"
+
+        telegram_id = 10_000_000_000_000 + uuid4().int % 1_000_000_000_000
 
         async with session_factory() as session:
-            database_name = await session.scalar(text("SELECT current_database()"))
+            user = User(telegram_id=telegram_id)
+            session.add(user)
+            await session.commit()
+            await session.refresh(user)
 
-        assert database_name == "moneymind_test"
+            assert user.id is not None
+            assert user.created_at.tzinfo is not None
+            assert user.updated_at.tzinfo is not None
+
+        async with session_factory() as session:
+            session.add(User(telegram_id=telegram_id))
+            with pytest.raises(IntegrityError):
+                await session.commit()
     finally:
         await engine.dispose()
