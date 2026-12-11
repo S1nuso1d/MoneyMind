@@ -5,9 +5,8 @@ import pytest
 from pydantic import SecretStr
 
 from app.bot import handlers, main
-from app.bot.handlers import help_handler, start_handler
+from app.bot.handlers import help_handler, router, start_handler
 from app.bot.main import create_dispatcher, run_bot
-from app.bot.handlers import router
 
 
 class FakeSession:
