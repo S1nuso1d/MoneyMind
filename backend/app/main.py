@@ -30,7 +30,7 @@ app.include_router(health_router, prefix=settings.api_v1_prefix)
 @app.get("/", tags=["root"])
 async def root() -> dict[str, str]:
     return {
-        "name": "MoneyMind API",
+        "name": settings.app_name,
         "status": "running",
         "docs": "/docs",
     }
