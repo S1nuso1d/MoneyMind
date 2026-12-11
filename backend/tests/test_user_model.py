@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, Uuid, UniqueConstraint
+from sqlalchemy import BigInteger, UniqueConstraint, Uuid
 
 from app.models import User
 
