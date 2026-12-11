@@ -38,5 +38,5 @@ jobs:
       - name: Lint
         run: ruff check app tests
 
-      - name: Run tests
+      - name: Run tests with coverage
         run: pytest
