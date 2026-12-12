@@ -33,5 +33,20 @@ services:
       db:
         condition: service_healthy
 
+  bot:
+    profiles: ["telegram"]
+    build:
+      context: ./backend
+    container_name: moneymind-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./backend:/app
+    command: python -m app.bot.main
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   postgres_data:

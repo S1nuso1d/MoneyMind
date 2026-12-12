@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from app.bot.users import get_or_create_user
 from app.models import Account, User
 
 
@@ -30,8 +31,7 @@ async def test_postgres_connection_and_user_persistence() -> None:
         telegram_id = 10_000_000_000_000 + uuid4().int % 1_000_000_000_000
 
         async with session_factory() as session:
-            user = User(telegram_id=telegram_id)
-            session.add(user)
+            user = await get_or_create_user(session, telegram_id)
             await session.commit()
             await session.refresh(user)
 
@@ -53,6 +53,10 @@ async def test_postgres_connection_and_user_persistence() -> None:
             assert account.opening_balance == Decimal("1250.5000")
             assert account.created_at.tzinfo is not None
             assert account.updated_at.tzinfo is not None
+
+        async with session_factory() as session:
+            existing_user = await get_or_create_user(session, telegram_id)
+            assert existing_user.id == user.id
 
         async with session_factory() as session:
             session.add(User(telegram_id=telegram_id))
