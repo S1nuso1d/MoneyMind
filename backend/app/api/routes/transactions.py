@@ -34,6 +34,12 @@ async def list_transactions(
     date_to: datetime | None = None,
 ) -> list[Transaction]:
     """Return only the user's transactions, optionally narrowed by filters."""
+    for date_value in (date_from, date_to):
+        if date_value is not None and date_value.utcoffset() is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Date filters must include timezone information.",
+            )
     if date_from is not None and date_to is not None and date_from > date_to:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
