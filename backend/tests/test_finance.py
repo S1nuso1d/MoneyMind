@@ -68,7 +68,7 @@ async def test_create_user_account_persists_first_account() -> None:
 
 @pytest.mark.asyncio
 async def test_add_transaction_rejects_unknown_kind() -> None:
-    session = SimpleNamespace(add=AsyncMock(), flush=AsyncMock())
+    session = SimpleNamespace(add=Mock(), flush=AsyncMock())
     account = SimpleNamespace(id=uuid4())
 
     with pytest.raises(ValueError, match="kind"):
@@ -79,7 +79,7 @@ async def test_add_transaction_rejects_unknown_kind() -> None:
 @pytest.mark.parametrize(
     "amount",
     [Decimal("0"), Decimal("-1"), Decimal("NaN"), Decimal("Infinity")],
- )
+)
 async def test_add_transaction_rejects_invalid_amount(amount: Decimal) -> None:
     session = SimpleNamespace(add=AsyncMock(), flush=AsyncMock())
     account = SimpleNamespace(id=uuid4())
