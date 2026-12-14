@@ -1,7 +1,7 @@
 import asyncio
 
 from aiogram import Bot, Dispatcher
-from aiogram.types import BotCommand
+from aiogram.types import BotCommand, MenuButtonCommands, MenuButtonWebApp, WebAppInfo
 
 from app.bot.handlers import router
 from app.core.config import settings
@@ -23,6 +23,17 @@ async def run_bot() -> None:
     bot = Bot(token=token.get_secret_value())
     dispatcher = create_dispatcher()
     try:
+        webapp_url = settings.telegram_webapp_url
+        if webapp_url and webapp_url.startswith("https://"):
+            await bot.set_chat_menu_button(
+                menu_button=MenuButtonWebApp(
+                    text="Открыть MoneyMind",
+                    web_app=WebAppInfo(url=webapp_url),
+                )
+            )
+        else:
+            await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
+
         await bot.set_my_commands(
             [
                 BotCommand(command="start", description="Открыть MoneyMind"),

@@ -250,6 +250,21 @@ function App() {
         </div>
       </main>
 
+      <nav className="mobile-bottom-nav" aria-label="Основная навигация">
+        {navItems.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            className={`mobile-nav-item ${page === id ? "active" : ""}`}
+            aria-current={page === id ? "page" : undefined}
+            onClick={() => setPage(id)}
+          >
+            <Icon size={19} strokeWidth={1.9} />
+            <span>{label}</span>
+          </button>
+        ))}
+      </nav>
+
       {modalOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) { setModalOpen(false); setEditingTransaction(null); } }}>
         <form className="transaction-modal" onSubmit={addTransaction}>
           <div className="modal-head"><div><span className="eyebrow">{editingTransaction ? "РЕДАКТИРОВАНИЕ" : "НОВАЯ ОПЕРАЦИЯ"}</span><h2>{editingTransaction ? "Изменить операцию" : "Добавить операцию"}</h2></div><button type="button" className="icon-button" onClick={() => { setModalOpen(false); setEditingTransaction(null); }} aria-label="Закрыть"><X size={19} /></button></div>
