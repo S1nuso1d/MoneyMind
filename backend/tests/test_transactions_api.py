@@ -93,6 +93,7 @@ def test_list_transactions_returns_only_result_items(user) -> None:
     assert response.status_code == 200
     assert len(response.json()) == 1
     assert response.json()[0]["category"] == "Salary"
+    assert response.json()[0]["account_id"] == str(transaction.account_id)
     assert user.id in session.statement.compile().params.values()
 
 
