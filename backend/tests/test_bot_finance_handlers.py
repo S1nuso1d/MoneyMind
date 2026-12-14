@@ -93,7 +93,10 @@ def test_parse_amount_accepts_valid_values(raw: str, expected: Decimal) -> None:
     assert handlers._parse_amount(raw) == expected
 
 
-@pytest.mark.parametrize("raw", ["abc", "0", "-2", "NaN", "Infinity", "1.00001", "1000000000000000"])
+@pytest.mark.parametrize(
+    "raw",
+    ["abc", "0", "-2", "NaN", "Infinity", "1.00001", "1000000000000000"],
+ )
 def test_parse_amount_rejects_invalid_values(raw: str) -> None:
     with pytest.raises(ValueError):
         handlers._parse_amount(raw)
