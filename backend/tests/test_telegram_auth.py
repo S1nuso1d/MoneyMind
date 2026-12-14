@@ -87,3 +87,73 @@ def test_validate_telegram_init_data_rejects_malformed_json() -> None:
 
     with pytest.raises(ValueError, match="malformed"):
         validate_telegram_init_data(urlencode(payload), BOT_TOKEN, now=1_700_000_100)
+
+
+@pytest.mark.asyncio
+async def test_auth_dependency_rejects_missing_init_data(monkeypatch) -> None:
+    from fastapi import HTTPException
+
+    from app.api.dependencies import get_current_telegram_user
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "telegram_bot_token", None)
+    with pytest.raises(HTTPException) as error:
+        await get_current_telegram_user(None, object())
+    assert error.value.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_auth_dependency_rejects_invalid_init_data(monkeypatch) -> None:
+    from fastapi import HTTPException
+    from pydantic import SecretStr
+
+    from app.api.dependencies import get_current_telegram_user
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "telegram_bot_token", SecretStr(BOT_TOKEN))
+    with pytest.raises(HTTPException) as error:
+        await get_current_telegram_user("hash=invalid", object())
+    assert error.value.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_auth_dependency_rejects_unregistered_user(monkeypatch) -> None:
+    from fastapi import HTTPException
+    from pydantic import SecretStr
+
+    from app.api.dependencies import get_current_telegram_user
+    from app.core.config import settings
+
+    class Session:
+        async def scalar(self, statement):
+            return None
+
+    monkeypatch.setattr(settings, "telegram_bot_token", SecretStr(BOT_TOKEN))
+    monkeypatch.setattr("app.core.telegram_auth.time.time", lambda: 1_700_000_100)
+    init_data = signed_init_data(auth_date=1_700_000_100)
+
+    with pytest.raises(HTTPException) as error:
+        await get_current_telegram_user(init_data, Session())
+    assert error.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_auth_dependency_returns_registered_user(monkeypatch) -> None:
+    from pydantic import SecretStr
+
+    from app.api.dependencies import get_current_telegram_user
+    from app.core.config import settings
+
+    expected_user = object()
+
+    class Session:
+        async def scalar(self, statement):
+            return expected_user
+
+    monkeypatch.setattr(settings, "telegram_bot_token", SecretStr(BOT_TOKEN))
+    monkeypatch.setattr("app.core.telegram_auth.time.time", lambda: 1_700_000_100)
+    init_data = signed_init_data(auth_date=1_700_000_100)
+
+    result = await get_current_telegram_user(init_data, Session())
+
+    assert result is expected_user
