@@ -162,7 +162,7 @@ function App() {
         </header>
 
         <div className="content">
-          <div className={`demo-notice ${apiError ? "notice-error" : ""}`}><ShieldCheck size={15} /><span>{loading ? "Загрузка финансовых данных…" : apiError ?? "Данные синхронизированы с MoneyMind API"}</span><span className="notice-dot" /></div>
+          <div className={`demo-notice ${apiError ? "notice-error" : ""}`}><ShieldCheck size={15} /><span>{loading ? "Загрузка финансовых данных…" : apiError ?? "Баланс и операции из API · графики пока демонстрационные"}</span><span className="notice-dot" /></div>
           {page === "overview" && <Overview transactions={transactions} balance={balance} incomeThisMonth={incomeThisMonth} expensesThisMonth={expensesThisMonth} onAdd={openAdd} onPage={setPage} />}
           {page === "transactions" && <Transactions items={filtered} query={query} onQuery={setQuery} onAdd={openAdd} />}
           {page === "accounts" && <Accounts balance={balance} />}
