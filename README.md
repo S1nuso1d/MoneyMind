@@ -115,7 +115,16 @@ docker-compose.yml
 
    Amounts support up to four decimal places. The current bot version supports one account per user; multi-account selection is planned.
 
-6. Open the API documentation:
+6. Start the Mini App development interface in a separate terminal:
+
+   ```powershell
+   docker compose --profile frontend up -d web
+   docker compose logs -f web
+   ```
+
+   Open http://localhost:5173. Stop the frontend with `docker compose --profile frontend stop web`.
+
+7. Open the API documentation:
 
    - Swagger UI: http://localhost:8000/docs
    - ReDoc: http://localhost:8000/redoc
