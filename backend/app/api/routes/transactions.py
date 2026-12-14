@@ -43,24 +43,24 @@ async def list_transactions(
     "",
     response_model=TransactionRead,
     status_code=status.HTTP_201_CREATED,
-    summary="Create a transaction for the current user's account",
+    summary="Create a transaction in one of the current user's accounts",
 )
 async def create_transaction(
     payload: TransactionCreate,
     user: CurrentUser,
     session: DatabaseSession,
 ) -> Transaction:
-    """Create a transaction without accepting a client-supplied account or user ID."""
+    """Create a transaction only when its target account belongs to the user."""
     account = await session.scalar(
-        select(Account)
-        .where(Account.user_id == user.id)
-        .order_by(Account.created_at, Account.id)
-        .limit(1)
+        select(Account).where(
+            Account.id == payload.account_id,
+            Account.user_id == user.id,
+        )
     )
     if account is None:
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Create an account with the MoneyMind bot before adding transactions.",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Account not found.",
         )
 
     transaction = Transaction(
