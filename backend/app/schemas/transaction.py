@@ -18,6 +18,7 @@ class TransactionRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    account_id: UUID
     kind: Literal["income", "expense"]
     amount: Decimal
     category: str | None
