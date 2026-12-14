@@ -172,3 +172,28 @@ def test_create_transaction_rejects_invalid_payload(payload: dict[str, str]) -> 
     response = client.post("/api/v1/transactions", json=payload)
 
     assert response.status_code == 422
+
+
+def test_create_transaction_accepts_explicit_occurrence_time(user) -> None:
+    account = SimpleNamespace(id=uuid4())
+    session = FakeSession(account=account)
+    occurred_at = "2026-12-01T10:30:00Z"
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+    app.dependency_overrides[get_db_session] = override_session(session)
+
+    try:
+        response = client.post(
+            "/api/v1/transactions",
+            json={
+                "kind": "expense",
+                "amount": "18.25",
+                "category": "Food",
+                "occurred_at": occurred_at,
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 201
+    assert response.json()["kind"] == "expense"
+    assert session.added.occurred_at.isoformat() == "2026-12-01T10:30:00+00:00"
