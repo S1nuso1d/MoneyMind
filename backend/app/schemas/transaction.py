@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class TransactionCreate(BaseModel):
+    account_id: UUID
     kind: Literal["income", "expense"]
     amount: Decimal = Field(gt=0, max_digits=19, decimal_places=4)
     category: str | None = Field(default=None, max_length=80)
