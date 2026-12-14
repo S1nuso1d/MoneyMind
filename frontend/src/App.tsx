@@ -78,7 +78,7 @@ function App() {
         amount: Number(item.amount),
         kind: item.kind,
         icon: item.kind === "income" ? "💸" : "🧾",
-        account: accountNames.get(summary.accounts[0]?.account_id ?? "") ?? "Счёт",
+        account: accountNames.get(item.account_id) ?? "Счёт",
       })));
     } catch (error) {
       setApiError(error instanceof Error ? error.message : "Не удалось загрузить данные.");
