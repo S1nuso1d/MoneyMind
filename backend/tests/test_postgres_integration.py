@@ -7,8 +7,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.bot.users import get_or_create_user
 from app.bot.finance import calculate_balance
+from app.bot.users import get_or_create_user
 from app.models import Account, Transaction, User
 
 
