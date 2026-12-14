@@ -424,3 +424,18 @@ def test_list_transactions_rejects_invalid_filters(query: str, user) -> None:
         app.dependency_overrides.clear()
 
     assert response.status_code == 422
+
+
+def test_list_transactions_rejects_timezone_naive_date_filter(user) -> None:
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+
+    try:
+        response = client.get(
+            "/api/v1/transactions",
+            params={"date_from": "2026-12-01T00:00:00"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Date filters must include timezone information."
