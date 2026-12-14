@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { moneyApi, type ApiAccount, type DashboardSummary } from "./api";
+import { moneyApi, type ApiAccount, type DashboardSummary, type TransactionFilters } from "./api";
 import {
   Activity, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, CalendarDays,
   Check, ChevronDown, Download, Ellipsis, Filter, Pencil, Trash2,
@@ -59,6 +59,7 @@ function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
   const [accounts, setAccounts] = useState<ApiAccount[]>([]);
+  const [transactionFilters, setTransactionFilters] = useState<TransactionFilters>({});
   const [selectedAccountId, setSelectedAccountId] = useState("");
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -111,6 +112,31 @@ function App() {
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState("Покупки");
+
+  const applyTransactionFilters = async (filters: TransactionFilters) => {
+    setTransactionFilters(filters);
+    setLoading(true);
+    setApiError(null);
+    try {
+      const items = await moneyApi.getTransactions(filters);
+      const accountNames = new Map((dashboard?.accounts ?? []).map((account) => [account.account_id, account.account_name]));
+      setTransactions(items.map((item) => ({
+        id: item.id,
+        accountId: item.account_id,
+        title: item.description || item.category || (item.kind === "income" ? "Доход" : "Расход"),
+        category: item.category || "Без категории",
+        date: new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.occurred_at)),
+        amount: Number(item.amount),
+        kind: item.kind,
+        icon: item.kind === "income" ? "💸" : "🧾",
+        account: accountNames.get(item.account_id) ?? "Счёт",
+      })));
+    } catch (error) {
+      setApiError(error instanceof Error ? error.message : "Не удалось применить фильтры.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const primaryAccount = dashboard?.accounts[0];
   const balance = Number(primaryAccount?.current_balance ?? 0);
@@ -216,7 +242,7 @@ function App() {
         <div className="content">
           <div className={`demo-notice ${apiError ? "notice-error" : ""}`}><ShieldCheck size={15} /><span>{loading ? "Загрузка финансовых данных…" : apiError ?? "Баланс и операции из API · графики пока демонстрационные"}</span><span className="notice-dot" /></div>
           {page === "overview" && <Overview transactions={transactions} balance={balance} incomeThisMonth={incomeThisMonth} expensesThisMonth={expensesThisMonth} onAdd={openAdd} onEdit={openEdit} onDelete={removeTransaction} onPage={setPage} />}
-          {page === "transactions" && <Transactions items={filtered} query={query} onQuery={setQuery} onAdd={openAdd} onEdit={openEdit} onDelete={removeTransaction} />}
+          {page === "transactions" && <Transactions items={filtered} query={query} onQuery={setQuery} onAdd={openAdd} onEdit={openEdit} onDelete={removeTransaction} accounts={accounts} onApplyFilters={applyTransactionFilters} />}
           {page === "accounts" && <Accounts accounts={accounts} summaries={dashboard?.accounts ?? []} />}
           {page === "budgets" && <Budgets />}
           {page === "analytics" && <Analytics />}
@@ -264,8 +290,43 @@ function TransactionRows({ items, onEdit, onDelete }: { items: Transaction[]; on
   return <div className="transaction-list">{items.map((item) => <div className="transaction-row" key={item.id}><div className="transaction-symbol">{item.icon}</div><div className="transaction-main"><strong>{item.title}</strong><span>{item.category} · {item.date}</span></div><div className="transaction-account">{item.account}</div><strong className={`transaction-amount ${item.kind === "income" ? "positive" : ""}`}>{item.kind === "income" ? "+" : "−"}{money(item.amount)}</strong><div className="transaction-actions"><button type="button" className="row-action" aria-label="Редактировать операцию" title="Редактировать" onClick={() => onEdit(item)}><Pencil size={14} /></button><button type="button" className="row-action danger-action" aria-label="Удалить операцию" title="Удалить" onClick={() => onDelete(item)}><Trash2 size={14} /></button></div></div>)}</div>;
 }
 
-function Transactions({ items, query, onQuery, onAdd, onEdit, onDelete }: { items: Transaction[]; query: string; onQuery: (value: string) => void; onAdd: (kind?: Kind) => void; onEdit: (item: Transaction) => void; onDelete: (item: Transaction) => void }) {
-  return <><PageHeading eyebrow="УПРАВЛЕНИЕ ФИНАНСАМИ" title="Операции" description="Все ваши доходы и расходы в одном месте." action={<button className="button-primary" onClick={() => onAdd()}><Plus size={17} /> Добавить</button>} /><div className="panel transactions-panel"><div className="toolbar"><div className="search-field"><Search size={17} /><input placeholder="Поиск по операциям..." value={query} onChange={(event) => onQuery(event.target.value)} /></div><button className="button-secondary"><Filter size={16} /> Фильтры</button><button className="button-secondary export-button"><Download size={16} /> Экспорт</button></div><div className="table-heading"><span>ОПЕРАЦИЯ</span><span>СЧЁТ</span><span>СУММА</span></div><TransactionRows items={items} onEdit={onEdit} onDelete={onDelete} />{items.length === 0 && <div className="empty-state">Операции не найдены</div>}</div></>;
+function Transactions({ items, query, onQuery, onAdd, onEdit, onDelete, accounts, onApplyFilters }: { items: Transaction[]; query: string; onQuery: (value: string) => void; onAdd: (kind?: Kind) => void; onEdit: (item: Transaction) => void; onDelete: (item: Transaction) => void; accounts: ApiAccount[]; onApplyFilters: (filters: TransactionFilters) => void }) {
+  const [accountId, setAccountId] = useState("");
+  const [kindFilter, setKindFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+
+  const submitFilters = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    onApplyFilters({
+      accountId: accountId || undefined,
+      kind: kindFilter ? kindFilter as Kind : undefined,
+      category: categoryFilter.trim() || undefined,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
+    });
+  };
+
+  const clearFilters = () => {
+    setAccountId("");
+    setKindFilter("");
+    setCategoryFilter("");
+    setDateFrom("");
+    setDateTo("");
+    onApplyFilters({});
+  };
+
+  return <><PageHeading eyebrow="УПРАВЛЕНИЕ ФИНАНСАМИ" title="Операции" description="Все ваши доходы и расходы в одном месте." action={<button className="button-primary" onClick={() => onAdd()}><Plus size={17} /> Добавить</button>} /><div className="panel transactions-panel"><div className="toolbar"><div className="search-field"><Search size={17} /><input placeholder="Поиск по операциям..." value={query} onChange={(event) => onQuery(event.target.value)} /></div><button className="button-secondary export-button" disabled><Download size={16} /> Экспорт</button></div>
+    <form className="transaction-filters" onSubmit={submitFilters}>
+      <label className="filter-field"><span>Счёт</span><select className="text-input" value={accountId} onChange={(event) => setAccountId(event.target.value)}><option value="">Все счета</option>{accounts.map((account) => <option key={account.account_id} value={account.account_id}>{account.name}</option>)}</select></label>
+      <label className="filter-field"><span>Тип</span><select className="text-input" value={kindFilter} onChange={(event) => setKindFilter(event.target.value)}><option value="">Все операции</option><option value="income">Доходы</option><option value="expense">Расходы</option></select></label>
+      <label className="filter-field"><span>Категория</span><input className="text-input" maxLength={80} placeholder="Например, Продукты" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} /></label>
+      <label className="filter-field"><span>С даты</span><input className="text-input" type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => setDateFrom(event.target.value)} /></label>
+      <label className="filter-field"><span>По дату</span><input className="text-input" type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => setDateTo(event.target.value)} /></label>
+      <div className="filter-actions"><button type="submit" className="button-primary"><Filter size={15} /> Применить</button><button type="button" className="button-secondary" onClick={clearFilters}>Сбросить</button></div>
+    </form>
+    <div className="table-heading"><span>ОПЕРАЦИЯ</span><span>СЧЁТ</span><span>СУММА</span></div><TransactionRows items={items} onEdit={onEdit} onDelete={onDelete} />{items.length === 0 && <div className="empty-state">Операции не найдены</div>}</div></>;
 }
 
 function Accounts({ accounts, summaries }: { accounts: ApiAccount[]; summaries: DashboardSummary["accounts"] }) {
