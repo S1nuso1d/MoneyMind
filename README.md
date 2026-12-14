@@ -34,15 +34,23 @@ MoneyMind is a personal finance management platform built around Telegram. It co
 ## Repository structure
 
 ```text
+frontend/
+  src/
+    App.tsx
+    styles.css
+  Dockerfile
+  package.json
 backend/
   app/
-    api/routes/       # HTTP endpoints
-    core/             # Application configuration
-    db/               # Database engine and sessions
-    bot/              # Telegram bot handlers and polling entry point
-    models/           # SQLAlchemy models
-    main.py           # FastAPI application
-  alembic/            # Database migrations
+    api/
+      routes/
+    core/
+    db/
+    bot/
+    models/
+    schemas/
+    main.py
+  alembic/
   tests/
   Dockerfile
   pyproject.toml
@@ -78,7 +86,7 @@ docker-compose.yml
    cp .env.example .env
    ```
 
-3. (Optional) Configure Telegram bot access. Create a bot with [@BotFather](https://t.me/BotFather) and add its token to `.env`:
+3. Configure Telegram bot access. Create a bot with [@BotFather](https://t.me/BotFather) and add its token to `.env`:
 
    ```dotenv
    TELEGRAM_BOT_TOKEN=your-telegram-bot-token
@@ -86,23 +94,31 @@ docker-compose.yml
 
    Keep this token private. Do not commit `.env` or share the token publicly.
 
-4. Start PostgreSQL and the API:
+4. Start PostgreSQL and the API, then apply database migrations:
 
    ```bash
    docker compose up --build -d db api
    docker compose exec api alembic upgrade head
    ```
 
-5. Start the Mini App frontend:\n\n   ```bash\n   docker compose up --build -d frontend\n   ```\n\n   Open http://localhost:5173. The current frontend is an interactive preview with sample data; it does not yet read or write financial records through the API.\n\n6. If you configured the Telegram token, start the bot profile:
+5. Start the Mini App frontend:
 
    ```bash
-   docker compose --profile telegram up --build -d
+   docker compose up --build -d frontend
+   ```
+
+   Open http://localhost:5173. The current frontend is an interactive preview with sample data. It is not yet connected to the authenticated transaction API.
+
+6. Start the Telegram bot:
+
+   ```bash
+   docker compose --profile telegram up --build -d bot
    docker compose logs -f bot
    ```
 
    Send `/start` to your bot in Telegram. The first launch creates a user record; repeated `/start` commands reuse the same account.
 
-   The first finance commands are available:
+   Available bot commands:
 
    | Command | Purpose | Example |
    |---|---|---|
@@ -113,14 +129,23 @@ docker-compose.yml
    | `/history` | Show the latest 10 transactions | `/history` |
    | `/help` | Show available commands | `/help` |
 
-   Amounts support up to four decimal places. The current bot version supports one account per user; multi-account selection is planned.
+   Amounts support up to four decimal places. The current bot version supports one account per user.
 
-7. The transaction API is available at `GET /api/v1/transactions` and `POST /api/v1/transactions`. Requests must include the `X-Telegram-Init-Data` header supplied by Telegram Mini Apps. The API validates Telegram's HMAC signature and `auth_date`, then scopes database queries to the registered Telegram user. A user must send `/start` to the bot and create an account before adding transactions.\n\nOpen the API documentation:
+### Transaction API
 
-   - Swagger UI: http://localhost:8000/docs
-   - ReDoc: http://localhost:8000/redoc
-   - Liveness: http://localhost:8000/api/v1/health/live
-   - Readiness: http://localhost:8000/api/v1/health/ready
+The authenticated transaction endpoints are:
+
+- `GET /api/v1/transactions` — list the current user's transactions. Supports `limit` (1–100) and `offset`.
+- `POST /api/v1/transactions` — create an income or expense for the current user's first account.
+
+Every request must include the `X-Telegram-Init-Data` header provided by Telegram Mini Apps. The API validates Telegram's HMAC signature and `auth_date`, then scopes database queries to the registered Telegram user. A user must send `/start` to the bot and create an account before adding transactions. The frontend preview does not yet send this header or call these endpoints.
+
+API documentation:
+
+- Swagger UI: http://localhost:8000/docs
+- ReDoc: http://localhost:8000/redoc
+- Liveness: http://localhost:8000/api/v1/health/live
+- Readiness: http://localhost:8000/api/v1/health/ready
 
 ### Run tests locally
 
@@ -136,7 +161,7 @@ python -m pytest
 
 ## Development status
 
-🚧 Under active development. The backend foundation, PostgreSQL user and account models, transaction storage, Telegram WebApp initData verification, authenticated transaction endpoints, and first Telegram finance commands are implemented. The first responsive React Mini App preview is available with dashboard, transactions, accounts, budgets, analytics, and settings screens. Its current figures are demonstration data; authenticated API integration and persistent frontend operations are the next development step.
+Under active development. The backend includes PostgreSQL user, account and transaction models, Telegram bot finance commands, Telegram Mini App initData verification, and authenticated transaction endpoints. The responsive React Mini App currently contains interactive screens with demonstration data. Connecting those screens to the authenticated API is the next development step.
 
 ## License
 
