@@ -89,7 +89,7 @@ docker-compose.yml
 4. Start PostgreSQL and the API:
 
    ```bash
-   docker compose up --build -d
+   docker compose up --build -d db api
    docker compose exec api alembic upgrade head
    ```
 
