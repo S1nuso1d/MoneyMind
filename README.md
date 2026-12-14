@@ -93,7 +93,7 @@ docker-compose.yml
    docker compose exec api alembic upgrade head
    ```
 
-5. If you configured the Telegram token, start the bot profile:
+5. Start the Mini App frontend:\n\n   ```bash\n   docker compose up --build -d frontend\n   ```\n\n   Open http://localhost:5173. The current frontend is an interactive preview with sample data; it does not yet read or write financial records through the API.\n\n6. If you configured the Telegram token, start the bot profile:
 
    ```bash
    docker compose --profile telegram up --build -d
@@ -115,7 +115,7 @@ docker-compose.yml
 
    Amounts support up to four decimal places. The current bot version supports one account per user; multi-account selection is planned.
 
-6. Open the API documentation:
+7. Open the API documentation:
 
    - Swagger UI: http://localhost:8000/docs
    - ReDoc: http://localhost:8000/redoc
@@ -136,7 +136,7 @@ python -m pytest
 
 ## Development status
 
-🚧 Under active development. The backend foundation, PostgreSQL user and account models, transaction storage, and first Telegram finance commands are implemented. Budgets, analytics, multi-account support, and the Mini App are planned next.
+🚧 Under active development. The backend foundation, PostgreSQL user and account models, transaction storage, and first Telegram finance commands are implemented. The first responsive React Mini App preview is available with dashboard, transactions, accounts, budgets, analytics, and settings screens. Its current figures are demonstration data; authenticated API integration and persistent frontend operations are the next development step.
 
 ## License
 
