@@ -74,6 +74,7 @@ def override_session(session):
 def test_list_transactions_returns_only_result_items(user) -> None:
     transaction = SimpleNamespace(
         id=uuid4(),
+        account_id=uuid4(),
         kind="income",
         amount=Decimal("10.0000"),
         category="Salary",
