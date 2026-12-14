@@ -154,6 +154,6 @@ async def test_auth_dependency_returns_registered_user(monkeypatch) -> None:
     monkeypatch.setattr("app.core.telegram_auth.time.time", lambda: 1_700_000_100)
     init_data = signed_init_data(auth_date=1_700_000_100)
 
-    result = await get_current_telegram_user(init_data, Session())
+    result = await get_current_telegram_user(Session(), init_data)
 
     assert result is expected_user
