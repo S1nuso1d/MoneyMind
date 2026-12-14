@@ -1,4 +1,5 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { moneyApi, type DashboardSummary } from "./api";
 import {
   Activity, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, CalendarDays,
   Check, ChevronDown, Download, Ellipsis, Filter,
@@ -13,7 +14,7 @@ import {
 type Page = "overview" | "transactions" | "accounts" | "budgets" | "analytics" | "settings";
 type Kind = "income" | "expense";
 type Transaction = {
-  id: number;
+  id: string;
   title: string;
   category: string;
   date: string;
@@ -22,14 +23,6 @@ type Transaction = {
   icon: string;
   account: string;
 };
-
-const initialTransactions: Transaction[] = [
-  { id: 1, title: "Зарплата", category: "Работа", date: "Сегодня, 09:41", amount: 2850, kind: "income", icon: "💼", account: "Основной счёт" },
-  { id: 2, title: "Продукты", category: "Покупки", date: "Сегодня, 08:15", amount: 64.8, kind: "expense", icon: "🛒", account: "Основной счёт" },
-  { id: 3, title: "Подписка Spotify", category: "Подписки", date: "Вчера, 18:30", amount: 10.99, kind: "expense", icon: "🎧", account: "Основной счёт" },
-  { id: 4, title: "Возврат за заказ", category: "Другое", date: "Вчера, 13:20", amount: 32.5, kind: "income", icon: "↩️", account: "Основной счёт" },
-  { id: 5, title: "Кофейня", category: "Кафе", date: "12 дек., 11:05", amount: 8.4, kind: "expense", icon: "☕", account: "Основной счёт" },
-];
 
 const spending = [
   { name: "Покупки", value: 420, color: "#b9e769" },
@@ -62,7 +55,43 @@ const money = (value: number) => new Intl.NumberFormat("ru-RU", {
 
 function App() {
   const [page, setPage] = useState<Page>("overview");
-  const [transactions, setTransactions] = useState(initialTransactions);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [apiError, setApiError] = useState<string | null>(null);
+
+  const refreshData = async () => {
+    setLoading(true);
+    setApiError(null);
+    try {
+      const [summary, items] = await Promise.all([
+        moneyApi.getDashboard(),
+        moneyApi.getTransactions(),
+      ]);
+      setDashboard(summary);
+      const accountNames = new Map(summary.accounts.map((account) => [account.account_id, account.account_name]));
+      setTransactions(items.map((item) => ({
+        id: item.id,
+        title: item.description || item.category || (item.kind === "income" ? "Доход" : "Расход"),
+        category: item.category || "Без категории",
+        date: new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.occurred_at)),
+        amount: Number(item.amount),
+        kind: item.kind,
+        icon: item.kind === "income" ? "💸" : "🧾",
+        account: accountNames.get(summary.accounts[0]?.account_id ?? "") ?? "Счёт",
+      })));
+    } catch (error) {
+      setApiError(error instanceof Error ? error.message : "Не удалось загрузить данные.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    window.Telegram?.WebApp?.ready();
+    window.Telegram?.WebApp?.expand();
+    void refreshData();
+  }, []);
   const [modalOpen, setModalOpen] = useState(false);
   const [kind, setKind] = useState<Kind>("expense");
   const [query, setQuery] = useState("");
@@ -71,30 +100,33 @@ function App() {
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState("Покупки");
 
-  const [balanceDelta, setBalanceDelta] = useState(0);
-  const balance = 12480.35 + balanceDelta;
+  const primaryAccount = dashboard?.accounts[0];
+  const balance = Number(primaryAccount?.current_balance ?? 0);
+  const incomeThisMonth = Number(primaryAccount?.income_this_month ?? 0);
+  const expensesThisMonth = Number(primaryAccount?.expenses_this_month ?? 0);
   const filtered = transactions.filter((item) =>
     [item.title, item.category].join(" ").toLowerCase().includes(query.toLowerCase()),
   );
 
-  const addTransaction = (event: FormEvent<HTMLFormElement>) => {
+  const addTransaction = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const parsed = Number(amount.replace(",", "."));
     if (!title.trim() || !Number.isFinite(parsed) || parsed <= 0) return;
-    setTransactions((current) => [{
-      id: Date.now(),
-      title: title.trim(),
-      category,
-      date: "Только что",
-      amount: parsed,
-      kind,
-      icon: kind === "income" ? "💸" : "🧾",
-      account: "Основной счёт",
-    }, ...current]);
-    setBalanceDelta((current) => current + (kind === "income" ? parsed : -parsed));
-    setTitle("");
-    setAmount("");
-    setModalOpen(false);
+    setApiError(null);
+    try {
+      await moneyApi.createTransaction({
+        kind,
+        amount: parsed.toFixed(2),
+        category,
+        description: title.trim(),
+      });
+      setTitle("");
+      setAmount("");
+      setModalOpen(false);
+      await refreshData();
+    } catch (error) {
+      setApiError(error instanceof Error ? error.message : "Не удалось сохранить операцию.");
+    }
   };
 
   const openAdd = (nextKind: Kind = "expense") => {
@@ -130,8 +162,8 @@ function App() {
         </header>
 
         <div className="content">
-          <div className="demo-notice"><ShieldCheck size={15} /><span>Демонстрационный режим · Данные пока хранятся только в интерфейсе</span><span className="notice-dot" /></div>
-          {page === "overview" && <Overview transactions={transactions} balance={balance} onAdd={openAdd} onPage={setPage} />}
+          <div className={`demo-notice ${apiError ? "notice-error" : ""}`}><ShieldCheck size={15} /><span>{loading ? "Загрузка финансовых данных…" : apiError ?? "Данные синхронизированы с MoneyMind API"}</span><span className="notice-dot" /></div>
+          {page === "overview" && <Overview transactions={transactions} balance={balance} incomeThisMonth={incomeThisMonth} expensesThisMonth={expensesThisMonth} onAdd={openAdd} onPage={setPage} />}
           {page === "transactions" && <Transactions items={filtered} query={query} onQuery={setQuery} onAdd={openAdd} />}
           {page === "accounts" && <Accounts balance={balance} />}
           {page === "budgets" && <Budgets />}
@@ -158,13 +190,13 @@ function PageHeading({ eyebrow, title, description, action }: { eyebrow: string;
   return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{action}</div>;
 }
 
-function Overview({ transactions, balance, onAdd, onPage }: { transactions: Transaction[]; balance: number; onAdd: (kind?: Kind) => void; onPage: (page: Page) => void }) {
+function Overview({ transactions, balance, incomeThisMonth, expensesThisMonth, onAdd, onPage }: { transactions: Transaction[]; balance: number; incomeThisMonth: number; expensesThisMonth: number; onAdd: (kind?: Kind) => void; onPage: (page: Page) => void }) {
   return <>
     <PageHeading eyebrow="ВОСКРЕСЕНЬЕ, 14 ДЕКАБРЯ" title="Добрый вечер 👋" description="Вот что происходит с вашими финансами." action={<button className="button-primary" onClick={() => onAdd("expense")}><Plus size={17} /> Новая операция</button>} />
     <section className="summary-grid">
       <div className="balance-card"><div className="card-topline"><span>Общий баланс</span><span className="balance-chip"><span /> Все счета</span></div><div className="balance-value">{money(balance)}</div><div className="balance-caption"><span className="positive"><TrendingUp size={14} /> +8,2%</span><span>по сравнению с прошлым месяцем</span></div><div className="balance-chart"><svg viewBox="0 0 420 75" preserveAspectRatio="none"><path d="M0 58 C28 53 36 61 60 45 S92 50 115 38 S150 50 175 31 S205 38 230 25 S260 33 286 20 S320 29 346 13 S390 18 420 4" /><path className="chart-fill" d="M0 58 C28 53 36 61 60 45 S92 50 115 38 S150 50 175 31 S205 38 230 25 S260 33 286 20 S320 29 346 13 S390 18 420 4 L420 75 L0 75 Z" /></svg></div><div className="balance-footer"><span>01 ДЕК</span><span>07 ДЕК</span><span>14 ДЕК</span></div></div>
-      <div className="metric-card"><div className="metric-icon income-icon"><ArrowDownLeft size={18} /></div><span className="metric-label">Доходы за месяц</span><strong>{money(4282.5)}</strong><span className="metric-trend positive"><TrendingUp size={13} /> +12,4% <span className="muted">к прошлому месяцу</span></span><div className="mini-bars income-bars"><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /></div></div>
-      <div className="metric-card"><div className="metric-icon expense-icon"><ArrowUpRight size={18} /></div><span className="metric-label">Расходы за месяц</span><strong>{money(2164.59)}</strong><span className="metric-trend negative"><TrendingDown size={13} /> −4,8% <span className="muted">к прошлому месяцу</span></span><div className="mini-bars expense-bars"><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /></div></div>
+      <div className="metric-card"><div className="metric-icon income-icon"><ArrowDownLeft size={18} /></div><span className="metric-label">Доходы за месяц</span><strong>{money(incomeThisMonth)}</strong><span className="metric-trend positive"><TrendingUp size={13} /> +12,4% <span className="muted">к прошлому месяцу</span></span><div className="mini-bars income-bars"><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /></div></div>
+      <div className="metric-card"><div className="metric-icon expense-icon"><ArrowUpRight size={18} /></div><span className="metric-label">Расходы за месяц</span><strong>{money(expensesThisMonth)}</strong><span className="metric-trend negative"><TrendingDown size={13} /> −4,8% <span className="muted">к прошлому месяцу</span></span><div className="mini-bars expense-bars"><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /></div></div>
     </section>
     <section className="dashboard-grid">
       <div className="panel trend-panel"><div className="panel-heading"><div><h3>Денежный поток</h3><p>Доходы и расходы за последние 6 месяцев</p></div><button className="select-button">Последние 6 мес. <ChevronDown size={14} /></button></div><div className="chart-legend"><span><i className="legend-income" /> Доходы</span><span><i className="legend-expense" /> Расходы</span></div><div className="line-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={trend} margin={{ top: 8, right: 4, left: -22, bottom: 0 }}><defs><linearGradient id="incomeGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#b9e769" stopOpacity={0.2} /><stop offset="100%" stopColor="#b9e769" stopOpacity={0} /></linearGradient><linearGradient id="expenseGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#83a8f4" stopOpacity={0.16} /><stop offset="100%" stopColor="#83a8f4" stopOpacity={0} /></linearGradient></defs><CartesianGrid stroke="#28312d" strokeDasharray="3 5" vertical={false} /><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "#829089", fontSize: 11 }} dy={10} /><YAxis axisLine={false} tickLine={false} tick={{ fill: "#829089", fontSize: 10 }} tickFormatter={(value: number) => `€${value / 1000}k`} /><Tooltip contentStyle={{ background: "#1c2520", border: "1px solid #35443a", borderRadius: 12, color: "#edf4ef" }} /><Area type="monotone" dataKey="income" name="Доходы" stroke="#b9e769" strokeWidth={2.5} fill="url(#incomeGradient)" /><Area type="monotone" dataKey="expenses" name="Расходы" stroke="#83a8f4" strokeWidth={2.5} fill="url(#expenseGradient)" /></AreaChart></ResponsiveContainer></div></div>
