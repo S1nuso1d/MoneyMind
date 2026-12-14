@@ -115,7 +115,7 @@ docker-compose.yml
 
    Amounts support up to four decimal places. The current bot version supports one account per user; multi-account selection is planned.
 
-7. Open the API documentation:
+7. The transaction API is available at `GET /api/v1/transactions` and `POST /api/v1/transactions`. Requests must include the `X-Telegram-Init-Data` header supplied by Telegram Mini Apps. The API validates Telegram's HMAC signature and `auth_date`, then scopes database queries to the registered Telegram user. A user must send `/start` to the bot and create an account before adding transactions.\n\nOpen the API documentation:
 
    - Swagger UI: http://localhost:8000/docs
    - ReDoc: http://localhost:8000/redoc
@@ -136,7 +136,7 @@ python -m pytest
 
 ## Development status
 
-🚧 Under active development. The backend foundation, PostgreSQL user and account models, transaction storage, and first Telegram finance commands are implemented. The first responsive React Mini App preview is available with dashboard, transactions, accounts, budgets, analytics, and settings screens. Its current figures are demonstration data; authenticated API integration and persistent frontend operations are the next development step.
+🚧 Under active development. The backend foundation, PostgreSQL user and account models, transaction storage, Telegram WebApp initData verification, authenticated transaction endpoints, and first Telegram finance commands are implemented. The first responsive React Mini App preview is available with dashboard, transactions, accounts, budgets, analytics, and settings screens. Its current figures are demonstration data; authenticated API integration and persistent frontend operations are the next development step.
 
 ## License
 
