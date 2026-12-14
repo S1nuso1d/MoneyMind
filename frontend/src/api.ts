@@ -38,6 +38,14 @@ type CreateTransaction = {
   description?: string;
 };
 
+type UpdateTransaction = {
+  kind?: "income" | "expense";
+  amount?: string;
+  category?: string | null;
+  description?: string | null;
+  occurred_at?: string;
+};
+
 declare global {
   interface Window {
     Telegram?: {
@@ -83,6 +91,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await response.json().catch(() => null);
     throw new Error(body?.detail ?? `Ошибка API: ${response.status}`);
   }
+  if (response.status === 204) {
+    return undefined as T;
+  }
   return response.json() as Promise<T>;
 }
 
@@ -95,4 +106,11 @@ export const moneyApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  updateTransaction: (id: string, payload: UpdateTransaction) =>
+    request<ApiTransaction>(`/transactions/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteTransaction: (id: string) =>
+    request<void>(`/transactions/${id}`, { method: "DELETE" }),
 };
