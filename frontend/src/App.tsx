@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, CalendarDays,
-  Check, ChevronDown, CircleHelp, CreditCard, Download, Ellipsis, Filter,
-  LayoutDashboard, LogOut, Menu, Plus, Search, Settings, ShieldCheck,
+  Check, ChevronDown, Download, Ellipsis, Filter,
+  LayoutDashboard, Menu, Plus, Search, Settings, ShieldCheck,
   Sparkles, Target, TrendingDown, TrendingUp, Wallet, X,
 } from "lucide-react";
 import {
@@ -71,19 +71,13 @@ function App() {
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState("Покупки");
 
-  const totals = useMemo(() => transactions.reduce(
-    (acc, item) => {
-      acc[item.kind] += item.amount;
-      return acc;
-    },
-    { income: 0, expense: 0 },
-  ), [transactions]);
-  const balance = 12480.35 + totals.income - 2880.59 - 2850;
+  const [balanceDelta, setBalanceDelta] = useState(0);
+  const balance = 12480.35 + balanceDelta;
   const filtered = transactions.filter((item) =>
     [item.title, item.category].join(" ").toLowerCase().includes(query.toLowerCase()),
   );
 
-  const addTransaction = (event: React.FormEvent<HTMLFormElement>) => {
+  const addTransaction = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const parsed = Number(amount.replace(",", "."));
     if (!title.trim() || !Number.isFinite(parsed) || parsed <= 0) return;
@@ -97,6 +91,7 @@ function App() {
       icon: kind === "income" ? "💸" : "🧾",
       account: "Основной счёт",
     }, ...current]);
+    setBalanceDelta((current) => current + (kind === "income" ? parsed : -parsed));
     setTitle("");
     setAmount("");
     setModalOpen(false);
@@ -159,7 +154,7 @@ function App() {
   );
 }
 
-function PageHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: React.ReactNode }) {
+function PageHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: ReactNode }) {
   return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{action}</div>;
 }
 
