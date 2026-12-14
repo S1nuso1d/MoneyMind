@@ -21,6 +21,7 @@ from app.db.base import Base
 
 if TYPE_CHECKING:
     from app.models.account import Account
+    from app.models.category import Category
 
 
 class Transaction(Base):
@@ -34,6 +35,7 @@ class Transaction(Base):
         ),
         CheckConstraint("amount > 0", name="ck_transactions_amount_positive"),
         Index("ix_transactions_account_occurred_at", "account_id", "occurred_at"),
+        Index("ix_transactions_category_id", "category_id"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -41,6 +43,11 @@ class Transaction(Base):
         Uuid(as_uuid=True),
         ForeignKey("accounts.id", ondelete="RESTRICT"),
         nullable=False,
+    )
+    category_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("categories.id", ondelete="RESTRICT"),
+        nullable=True,
     )
     kind: Mapped[str] = mapped_column(String(10), nullable=False)
     amount: Mapped[Decimal] = mapped_column(
@@ -55,6 +62,7 @@ class Transaction(Base):
         server_default=func.now(),
     )
     account: Mapped[Account] = relationship("Account", back_populates="transactions")
+    category_ref: Mapped[Category | None] = relationship("Category")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

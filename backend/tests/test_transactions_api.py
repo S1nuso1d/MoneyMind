@@ -23,9 +23,16 @@ class FakeResult:
 
 
 class FakeSession:
-    def __init__(self, *, account: object | None = None, items: list[object] | None = None):
+    def __init__(
+        self,
+        *,
+        account: object | None = None,
+        items: list[object] | None = None,
+        scalar_results: list[object | None] | None = None,
+    ):
         self.account = account
         self.items = items or []
+        self.scalar_results = scalar_results
         self.statement = None
         self.added = None
         self.deleted = None
@@ -33,6 +40,8 @@ class FakeSession:
 
     async def scalar(self, statement: object) -> object | None:
         self.statement = statement
+        if self.scalar_results is not None:
+            return self.scalar_results.pop(0)
         return self.account
 
     async def scalars(self, statement: object) -> FakeResult:
@@ -81,6 +90,7 @@ def test_list_transactions_returns_only_result_items(user) -> None:
         account_id=uuid4(),
         kind="income",
         amount=Decimal("10.0000"),
+        category_id=None,
         category="Salary",
         description=None,
         occurred_at=datetime.now(UTC),
@@ -232,6 +242,7 @@ def make_transaction():
         account_id=uuid4(),
         kind="expense",
         amount=Decimal("45.0000"),
+        category_id=None,
         category="Food",
         description="Groceries",
         occurred_at=datetime(2026, 12, 1, 10, 30, tzinfo=UTC),
@@ -439,3 +450,130 @@ def test_list_transactions_rejects_timezone_naive_date_filter(user) -> None:
 
     assert response.status_code == 422
     assert response.json()["detail"] == "Date filters must include timezone information."
+
+
+def test_create_transaction_uses_owned_category_id_and_name(user) -> None:
+    account = SimpleNamespace(id=uuid4())
+    category = SimpleNamespace(
+        id=uuid4(),
+        user_id=user.id,
+        kind="expense",
+        name="Groceries",
+    )
+    session = FakeSession(scalar_results=[account, category])
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+    app.dependency_overrides[get_db_session] = override_session(session)
+
+    try:
+        response = client.post(
+            "/api/v1/transactions",
+            json={
+                "account_id": str(account.id),
+                "kind": "expense",
+                "amount": "18.25",
+                "category_id": str(category.id),
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 201
+    assert response.json()["category_id"] == str(category.id)
+    assert response.json()["category"] == "Groceries"
+    assert session.added.category_id == category.id
+
+
+def test_create_transaction_rejects_category_of_another_user(user) -> None:
+    account = SimpleNamespace(id=uuid4())
+    session = FakeSession(scalar_results=[account, None])
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+    app.dependency_overrides[get_db_session] = override_session(session)
+
+    try:
+        response = client.post(
+            "/api/v1/transactions",
+            json={
+                "account_id": str(account.id),
+                "kind": "expense",
+                "amount": "18.25",
+                "category_id": str(uuid4()),
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 404
+    assert session.committed is False
+
+
+def test_create_transaction_rejects_category_with_wrong_kind(user) -> None:
+    account = SimpleNamespace(id=uuid4())
+    category = SimpleNamespace(
+        id=uuid4(),
+        user_id=user.id,
+        kind="income",
+        name="Salary",
+    )
+    session = FakeSession(scalar_results=[account, category])
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+    app.dependency_overrides[get_db_session] = override_session(session)
+
+    try:
+        response = client.post(
+            "/api/v1/transactions",
+            json={
+                "account_id": str(account.id),
+                "kind": "expense",
+                "amount": "18.25",
+                "category_id": str(category.id),
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+    assert session.committed is False
+
+
+def test_update_transaction_can_assign_category_id(user) -> None:
+    transaction = make_transaction()
+    category = SimpleNamespace(
+        id=uuid4(),
+        user_id=user.id,
+        kind="expense",
+        name="Groceries",
+    )
+    session = FakeSession(scalar_results=[transaction, category])
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+    app.dependency_overrides[get_db_session] = override_session(session)
+
+    try:
+        response = client.patch(
+            f"/api/v1/transactions/{transaction.id}",
+            json={"category_id": str(category.id)},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.json()["category_id"] == str(category.id)
+    assert response.json()["category"] == "Groceries"
+    assert transaction.category_id == category.id
+
+
+def test_list_transactions_filters_by_category_id(user) -> None:
+    category_id = uuid4()
+    session = FakeSession()
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+    app.dependency_overrides[get_db_session] = override_session(session)
+
+    try:
+        response = client.get(
+            "/api/v1/transactions",
+            params={"category_id": str(category_id)},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert category_id in session.statement.compile().params.values()

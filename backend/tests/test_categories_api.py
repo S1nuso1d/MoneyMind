@@ -266,7 +266,7 @@ def test_update_category_rejects_invalid_payload(payload: dict[str, object], use
 
 def test_delete_category_returns_no_content(user) -> None:
     category = make_category(user.id)
-    session = FakeSession(scalar_results=[category])
+    session = FakeSession(scalar_results=[category, None])
     apply_overrides(user, session)
 
     try:
@@ -290,5 +290,21 @@ def test_delete_category_returns_not_found_for_another_user(user) -> None:
         clear_overrides()
 
     assert response.status_code == 404
+    assert session.deleted is None
+    assert session.committed is False
+
+
+
+def test_delete_category_returns_conflict_when_used_by_transaction(user) -> None:
+    category = make_category(user.id)
+    session = FakeSession(scalar_results=[category, uuid4()])
+    apply_overrides(user, session)
+
+    try:
+        response = client.delete(f"/api/v1/categories/{category.id}")
+    finally:
+        clear_overrides()
+
+    assert response.status_code == 409
     assert session.deleted is None
     assert session.committed is False

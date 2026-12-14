@@ -8,13 +8,38 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_telegram_user
 from app.db.session import get_db_session
-from app.models import Account, Transaction, User
+from app.models import Account, Category, Transaction, User
 from app.schemas.transaction import TransactionCreate, TransactionRead, TransactionUpdate
 
 router = APIRouter(prefix="/transactions", tags=["transactions"])
 
 CurrentUser = Annotated[User, Depends(get_current_telegram_user)]
 DatabaseSession = Annotated[AsyncSession, Depends(get_db_session)]
+
+
+async def get_owned_category_for_kind(
+    category_id: UUID,
+    kind: str,
+    user: User,
+    session: AsyncSession,
+) -> Category:
+    category = await session.scalar(
+        select(Category).where(
+            Category.id == category_id,
+            Category.user_id == user.id,
+        )
+    )
+    if category is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Category not found.",
+        )
+    if category.kind != kind:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Category type must match transaction type.",
+        )
+    return category
 
 
 @router.get(
@@ -30,6 +55,7 @@ async def list_transactions(
     account_id: UUID | None = None,
     kind: Literal["income", "expense"] | None = None,
     category: Annotated[str | None, Query(min_length=1, max_length=80)] = None,
+    category_id: UUID | None = None,
     date_from: datetime | None = None,
     date_to: datetime | None = None,
 ) -> list[Transaction]:
@@ -55,6 +81,8 @@ async def list_transactions(
         statement = statement.where(Transaction.account_id == account_id)
     if kind is not None:
         statement = statement.where(Transaction.kind == kind)
+    if category_id is not None:
+        statement = statement.where(Transaction.category_id == category_id)
     if category is not None:
         statement = statement.where(Transaction.category == category)
     if date_from is not None:
@@ -95,11 +123,22 @@ async def create_transaction(
             detail="Account not found.",
         )
 
+    category_name = payload.category
+    if payload.category_id is not None:
+        category = await get_owned_category_for_kind(
+            payload.category_id,
+            payload.kind,
+            user,
+            session,
+        )
+        category_name = category.name
+
     transaction = Transaction(
         account_id=account.id,
+        category_id=payload.category_id,
         kind=payload.kind,
         amount=payload.amount,
-        category=payload.category,
+        category=category_name,
         description=payload.description,
     )
     if payload.occurred_at is not None:
@@ -147,7 +186,36 @@ async def update_transaction(
 ) -> Transaction:
     """Update only supplied fields after checking transaction ownership."""
     transaction = await get_owned_transaction(transaction_id, user, session)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+
+    if "category_id" in changes:
+        if changes["category_id"] is None:
+            transaction.category_id = None
+            transaction.category = None
+        else:
+            category = await get_owned_category_for_kind(
+                changes["category_id"],
+                changes.get("kind", transaction.kind),
+                user,
+                session,
+            )
+            transaction.category_id = category.id
+            transaction.category = category.name
+            changes.pop("category_id")
+            changes.pop("category", None)
+    elif "category" in changes:
+        transaction.category_id = None
+
+    if "kind" in changes and "category_id" not in changes and transaction.category_id:
+        category = await get_owned_category_for_kind(
+            transaction.category_id,
+            changes["kind"],
+            user,
+            session,
+        )
+        transaction.category = category.name
+
+    for field, value in changes.items():
         setattr(transaction, field, value)
 
     await session.commit()
