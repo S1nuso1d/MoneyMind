@@ -42,7 +42,8 @@ class FakeSession:
         self.added = instance
         if isinstance(instance, Transaction):
             instance.id = uuid4()
-            instance.occurred_at = datetime.now(UTC)
+            if instance.occurred_at is None:
+                instance.occurred_at = datetime.now(UTC)
 
     async def commit(self) -> None:
         self.committed = True
@@ -109,8 +110,13 @@ def test_list_transactions_supports_pagination(user) -> None:
 
 
 @pytest.mark.parametrize("query", ["?limit=0", "?limit=101", "?offset=-1"])
-def test_list_transactions_rejects_invalid_pagination(query: str) -> None:
-    response = client.get(f"/api/v1/transactions{query}")
+def test_list_transactions_rejects_invalid_pagination(query: str, user) -> None:
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+
+    try:
+        response = client.get(f"/api/v1/transactions{query}")
+    finally:
+        app.dependency_overrides.clear()
 
     assert response.status_code == 422
 
@@ -168,8 +174,13 @@ def test_create_transaction_returns_conflict_without_account(user) -> None:
         {"kind": "expense", "amount": "NaN"},
     ],
 )
-def test_create_transaction_rejects_invalid_payload(payload: dict[str, str]) -> None:
-    response = client.post("/api/v1/transactions", json=payload)
+def test_create_transaction_rejects_invalid_payload(payload: dict[str, str], user) -> None:
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+
+    try:
+        response = client.post("/api/v1/transactions", json=payload)
+    finally:
+        app.dependency_overrides.clear()
 
     assert response.status_code == 422
 
