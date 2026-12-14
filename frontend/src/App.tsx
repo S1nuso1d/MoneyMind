@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { moneyApi, type DashboardSummary } from "./api";
+import { moneyApi, type ApiAccount, type DashboardSummary } from "./api";
 import {
   Activity, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, CalendarDays,
   Check, ChevronDown, Download, Ellipsis, Filter,
@@ -57,6 +57,8 @@ function App() {
   const [page, setPage] = useState<Page>("overview");
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
+  const [accounts, setAccounts] = useState<ApiAccount[]>([]);
+  const [selectedAccountId, setSelectedAccountId] = useState("");
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
 
@@ -64,11 +66,18 @@ function App() {
     setLoading(true);
     setApiError(null);
     try {
-      const [summary, items] = await Promise.all([
+      const [summary, items, accountItems] = await Promise.all([
         moneyApi.getDashboard(),
         moneyApi.getTransactions(),
+        moneyApi.getAccounts(),
       ]);
       setDashboard(summary);
+      setAccounts(accountItems);
+      setSelectedAccountId((current) =>
+        accountItems.some((account) => account.account_id === current)
+          ? current
+          : accountItems[0]?.account_id ?? "",
+      );
       const accountNames = new Map(summary.accounts.map((account) => [account.account_id, account.account_name]));
       setTransactions(items.map((item) => ({
         id: item.id,
@@ -114,7 +123,12 @@ function App() {
     if (!title.trim() || !Number.isFinite(parsed) || parsed <= 0) return;
     setApiError(null);
     try {
+      if (!selectedAccountId) {
+        setApiError("Сначала создайте счёт через Telegram-бота, затем повторите попытку.");
+        return;
+      }
       await moneyApi.createTransaction({
+        account_id: selectedAccountId,
         kind,
         amount: parsed.toFixed(2),
         category,
@@ -165,7 +179,7 @@ function App() {
           <div className={`demo-notice ${apiError ? "notice-error" : ""}`}><ShieldCheck size={15} /><span>{loading ? "Загрузка финансовых данных…" : apiError ?? "Баланс и операции из API · графики пока демонстрационные"}</span><span className="notice-dot" /></div>
           {page === "overview" && <Overview transactions={transactions} balance={balance} incomeThisMonth={incomeThisMonth} expensesThisMonth={expensesThisMonth} onAdd={openAdd} onPage={setPage} />}
           {page === "transactions" && <Transactions items={filtered} query={query} onQuery={setQuery} onAdd={openAdd} />}
-          {page === "accounts" && <Accounts balance={balance} />}
+          {page === "accounts" && <Accounts accounts={accounts} summaries={dashboard?.accounts ?? []} />}
           {page === "budgets" && <Budgets />}
           {page === "analytics" && <Analytics />}
           {page === "settings" && <SettingsPage />}
@@ -176,10 +190,12 @@ function App() {
         <form className="transaction-modal" onSubmit={addTransaction}>
           <div className="modal-head"><div><span className="eyebrow">НОВАЯ ОПЕРАЦИЯ</span><h2>Добавить операцию</h2></div><button type="button" className="icon-button" onClick={() => setModalOpen(false)} aria-label="Закрыть"><X size={19} /></button></div>
           <div className="segmented"><button type="button" className={kind === "expense" ? "selected expense-selected" : ""} onClick={() => setKind("expense")}><ArrowUpRight size={16} /> Расход</button><button type="button" className={kind === "income" ? "selected income-selected" : ""} onClick={() => setKind("income")}><ArrowDownLeft size={16} /> Доход</button></div>
-          <label className="field-label">Сумма</label><div className="amount-input"><input autoFocus type="number" min="0.01" step="0.01" placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} required /><span>EUR</span></div>
+          <label className="field-label" htmlFor="transaction-account">Счёт списания / зачисления</label><select id="transaction-account" className="text-input" value={selectedAccountId} onChange={(event) => setSelectedAccountId(event.target.value)} required disabled={accounts.length === 0}>{accounts.map((account) => <option key={account.account_id} value={account.account_id}>{account.name} · {account.currency}</option>)}</select>
+          <label className="field-label">Сумма</label><div className="amount-input"><input autoFocus type="number" min="0.01" step="0.01" placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} required /><span>{accounts.find((account) => account.account_id === selectedAccountId)?.currency ?? "—"}</span></div>
           <label className="field-label" htmlFor="transaction-title">Название</label><input id="transaction-title" className="text-input" placeholder="Например, Продукты" value={title} onChange={(event) => setTitle(event.target.value)} required />
           <label className="field-label" htmlFor="transaction-category">Категория</label><select id="transaction-category" className="text-input" value={category} onChange={(event) => setCategory(event.target.value)}><option>Покупки</option><option>Жильё</option><option>Кафе</option><option>Транспорт</option><option>Работа</option><option>Другое</option></select>
-          <div className="modal-actions"><button type="button" className="button-secondary" onClick={() => setModalOpen(false)}>Отмена</button><button type="submit" className="button-primary"><Check size={16} /> Сохранить операцию</button></div>
+          {accounts.length === 0 && <p className="field-hint">У вас пока нет счетов. Создайте счёт командой /account в Telegram-боте.</p>}
+          <div className="modal-actions"><button type="button" className="button-secondary" onClick={() => setModalOpen(false)}>Отмена</button><button type="submit" className="button-primary" disabled={accounts.length === 0}><Check size={16} /> Сохранить операцию</button></div>
         </form>
       </div>}
     </div>
@@ -214,8 +230,16 @@ function Transactions({ items, query, onQuery, onAdd }: { items: Transaction[]; 
   return <><PageHeading eyebrow="УПРАВЛЕНИЕ ФИНАНСАМИ" title="Операции" description="Все ваши доходы и расходы в одном месте." action={<button className="button-primary" onClick={() => onAdd()}><Plus size={17} /> Добавить</button>} /><div className="panel transactions-panel"><div className="toolbar"><div className="search-field"><Search size={17} /><input placeholder="Поиск по операциям..." value={query} onChange={(event) => onQuery(event.target.value)} /></div><button className="button-secondary"><Filter size={16} /> Фильтры</button><button className="button-secondary export-button"><Download size={16} /> Экспорт</button></div><div className="table-heading"><span>ОПЕРАЦИЯ</span><span>СЧЁТ</span><span>СУММА</span></div><TransactionRows items={items} />{items.length === 0 && <div className="empty-state">Операции не найдены</div>}</div></>;
 }
 
-function Accounts({ balance }: { balance: number }) {
-  return <><PageHeading eyebrow="ВАШИ ДЕНЬГИ" title="Счета" description="Управляйте счетами и следите за балансом." action={<button className="button-primary"><Plus size={17} /> Добавить счёт</button>} /><div className="account-grid"><div className="account-card primary-account"><div className="account-card-top"><div className="account-chip"><Wallet size={19} /></div><span>ОСНОВНОЙ СЧЁТ <Ellipsis size={18} /></span></div><div className="account-number">••••  4829</div><div className="account-bottom"><div><span>Доступный баланс</span><strong>{money(balance)}</strong></div><div className="mastercard"><i /><i /></div></div></div><div className="add-account-card"><div className="add-account-icon"><Plus size={21} /></div><strong>Добавить новый счёт</strong><span>Банковский счёт, наличные или накопления</span></div></div><div className="panel account-info"><h3>Сводка по счетам</h3><div className="info-row"><span>Всего счетов</span><strong>1</strong></div><div className="info-row"><span>Основная валюта</span><strong>EUR · Евро</strong></div><div className="info-row"><span>Общий баланс</span><strong>{money(balance)}</strong></div></div></>;
+function Accounts({ accounts, summaries }: { accounts: ApiAccount[]; summaries: DashboardSummary["accounts"] }) {
+  return <><PageHeading eyebrow="ВАШИ ДЕНЬГИ" title="Счета" description="Счета, которые подключены к вашему финансовому пространству." /><div className="account-grid">{accounts.map((account, index) => {
+    const summary = summaries.find((item) => item.account_id === account.account_id);
+    const balance = Number(summary?.current_balance ?? account.opening_balance);
+    return <div className="account-card primary-account" key={account.account_id}>
+      <div className="account-card-top"><div className="account-chip"><Wallet size={19} /></div><span>{index === 0 ? "ОСНОВНОЙ СЧЁТ" : "СЧЁТ"} <Ellipsis size={18} /></span></div>
+      <div className="account-number">{account.name}</div>
+      <div className="account-bottom"><div><span>Доступный баланс</span><strong>{new Intl.NumberFormat("ru-RU", { style: "currency", currency: account.currency }).format(balance)}</strong></div><span className="account-currency">{account.currency}</span></div>
+    </div>;
+  })}{accounts.length === 0 && <div className="add-account-card"><div className="add-account-icon"><Wallet size={21} /></div><strong>Счетов пока нет</strong><span>Создайте первый счёт командой /account в Telegram-боте.</span></div>}</div><div className="panel account-info"><h3>Сводка по счетам</h3><div className="info-row"><span>Всего счетов</span><strong>{accounts.length}</strong></div><div className="info-row"><span>Валюты счетов</span><strong>{[...new Set(accounts.map((account) => account.currency))].join(", ") || "—"}</strong></div><div className="info-row"><span>Баланс отображается отдельно по каждой валюте</span><strong>Без конвертации</strong></div></div></>;
 }
 
 function Budgets() {
