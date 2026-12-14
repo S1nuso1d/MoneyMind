@@ -91,7 +91,7 @@ def test_list_transactions_returns_only_result_items(user) -> None:
     assert response.status_code == 200
     assert len(response.json()) == 1
     assert response.json()[0]["category"] == "Salary"
-    assert str(user.id) in str(session.statement)
+    assert user.id in session.statement.compile().params.values()
 
 
 def test_list_transactions_supports_pagination(user) -> None:
