@@ -76,7 +76,10 @@ async def test_add_transaction_rejects_unknown_kind() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("amount", [Decimal("0"), Decimal("-1"), Decimal("NaN"), Decimal("Infinity")])
+@pytest.mark.parametrize(
+    "amount",
+    [Decimal("0"), Decimal("-1"), Decimal("NaN"), Decimal("Infinity")],
+ )
 async def test_add_transaction_rejects_invalid_amount(amount: Decimal) -> None:
     session = SimpleNamespace(add=AsyncMock(), flush=AsyncMock())
     account = SimpleNamespace(id=uuid4())
