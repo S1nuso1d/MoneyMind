@@ -7,7 +7,22 @@ React + TypeScript frontend workspace for the MoneyMind personal finance applica
 - Node.js 20.19 or newer
 - npm
 
-## Run locally
+## Run with Docker Compose
+
+From the repository root:
+
+```powershell
+docker compose --profile frontend up -d web
+docker compose logs -f web
+```
+
+Open http://localhost:5173. Stop the frontend with:
+
+```powershell
+docker compose --profile frontend stop web
+```
+
+## Run with local Node.js
 
 From the repository root:
 
