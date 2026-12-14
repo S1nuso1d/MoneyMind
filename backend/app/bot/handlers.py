@@ -1,7 +1,16 @@
+from decimal import Decimal, InvalidOperation
+
 from aiogram import Router
 from aiogram.filters import Command, CommandStart
 from aiogram.types import Message
 
+from app.bot.finance import (
+    add_transaction,
+    calculate_balance,
+    create_user_account,
+    get_recent_transactions,
+    get_user_account,
+)
 from app.bot.users import get_or_create_user
 from app.db.session import AsyncSessionFactory
 
@@ -20,11 +29,162 @@ async def start_handler(message: Message) -> None:
 
     await message.answer(
         "Привет! Я MoneyMind — помощник для управления личными финансами.\n\n"
-        "Здесь ты сможешь учитывать доходы и расходы, следить за бюджетом "
-        "и анализировать свои финансы.\n\n"
-        "Пока мы настраиваем основные функции. Используй /help, чтобы узнать "
-        "о доступных командах."
+        "Чтобы начать, создай счёт командой /account RUB Основной счёт.\n"
+        "Затем добавляй доходы и расходы командами /income и /expense.\n\n"
+        "Используй /help, чтобы посмотреть все команды."
     )
+
+
+@router.message(Command("account"))
+async def account_handler(message: Message) -> None:
+    """Create the user's first financial account."""
+    if message.from_user is None or message.text is None:
+        return
+
+    parts = message.text.split(maxsplit=2)
+    if len(parts) != 3:
+        await message.answer(
+            "Формат: /account RUB Основной счёт\n"
+            "Укажи трёхбуквенный код валюты и название счёта."
+        )
+        return
+
+    currency = parts[1].upper()
+    name = parts[2].strip()
+    if len(currency) != 3 or not currency.isalpha() or not name:
+        await message.answer("Проверь валюту и название счёта. Пример: /account EUR Main account")
+        return
+
+    async with AsyncSessionFactory() as session:
+        try:
+            account = await create_user_account(
+                session,
+                message.from_user.id,
+                name,
+                currency,
+            )
+            await session.commit()
+        except (LookupError, ValueError) as exc:
+            await session.rollback()
+            await message.answer(str(exc))
+            return
+
+    await message.answer(
+        f"Счёт «{account.name}» создан. Валюта: {account.currency}."
+    )
+
+
+def _parse_amount(raw_amount: str) -> Decimal:
+    """Parse a positive amount supported by NUMERIC(19, 4)."""
+    try:
+        amount = Decimal(raw_amount.replace(",", "."))
+    except InvalidOperation as exc:
+        raise ValueError("Не удалось распознать сумму.") from exc
+
+    if not amount.is_finite() or amount <= 0:
+        raise ValueError("Сумма должна быть положительным числом.")
+    if amount.as_tuple().exponent < -4 or amount.adjusted() > 14:
+        raise ValueError("Допустимо не более 15 цифр до запятой и 4 после неё.")
+    return amount
+
+
+async def _transaction_handler(message: Message, kind: str) -> None:
+    if message.from_user is None or message.text is None:
+        return
+
+    parts = message.text.split(maxsplit=3)
+    if len(parts) < 2:
+        command = "/income" if kind == "income" else "/expense"
+        await message.answer(
+            f"Формат: {command} 1250 Продукты Покупки в магазине"
+        )
+        return
+
+    try:
+        amount = _parse_amount(parts[1])
+    except ValueError as exc:
+        await message.answer(str(exc))
+        return
+
+    category = parts[2].strip() if len(parts) >= 3 else None
+    description = parts[3].strip() if len(parts) == 4 else None
+    if category == "":
+        category = None
+    if description == "":
+        description = None
+
+    async with AsyncSessionFactory() as session:
+        account = await get_user_account(session, message.from_user.id)
+        if account is None:
+            await message.answer("Сначала создай счёт: /account RUB Основной счёт")
+            return
+
+        await add_transaction(session, account, kind, amount, category, description)
+        await session.commit()
+
+    label = "Доход" if kind == "income" else "Расход"
+    sign = "+" if kind == "income" else "−"
+    await message.answer(
+        f"{label} сохранён: {sign}{amount:.4f} {account.currency}\n"
+        f"Категория: {category or 'Без категории'}"
+    )
+
+
+@router.message(Command("income"))
+async def income_handler(message: Message) -> None:
+    """Record an income transaction."""
+    await _transaction_handler(message, "income")
+
+
+@router.message(Command("expense"))
+async def expense_handler(message: Message) -> None:
+    """Record an expense transaction."""
+    await _transaction_handler(message, "expense")
+
+
+@router.message(Command("balance"))
+async def balance_handler(message: Message) -> None:
+    """Show the current balance of the user's first account."""
+    if message.from_user is None:
+        return
+
+    async with AsyncSessionFactory() as session:
+        account = await get_user_account(session, message.from_user.id)
+        if account is None:
+            await message.answer("Счёт ещё не создан. Используй /account RUB Основной счёт.")
+            return
+        balance = await calculate_balance(session, account)
+
+    await message.answer(
+        f"Баланс «{account.name}»: {balance:.4f} {account.currency}"
+    )
+
+
+@router.message(Command("history"))
+async def history_handler(message: Message) -> None:
+    """Show the ten newest transactions from the user's first account."""
+    if message.from_user is None:
+        return
+
+    async with AsyncSessionFactory() as session:
+        account = await get_user_account(session, message.from_user.id)
+        if account is None:
+            await message.answer("Сначала создай счёт: /account RUB Основной счёт")
+            return
+        transactions = await get_recent_transactions(session, account)
+
+    if not transactions:
+        await message.answer("Операций пока нет. Добавь первую командой /income или /expense.")
+        return
+
+    lines = ["Последние операции:"]
+    for transaction in transactions:
+        sign = "+" if transaction.kind == "income" else "−"
+        category = transaction.category or "Без категории"
+        lines.append(
+            f"{sign}{transaction.amount:.4f} {account.currency} · {category}"
+        )
+    await message.answer("\n".join(lines))
 
 
 @router.message(Command("help"))
@@ -33,5 +193,10 @@ async def help_handler(message: Message) -> None:
     await message.answer(
         "Команды MoneyMind:\n"
         "/start — регистрация и приветствие\n"
-        "/help — список доступных команд"
+        "/account RUB Основной счёт — создать счёт\n"
+        "/income 1200 Зарплата — добавить доход\n"
+        "/expense 350 Продукты — добавить расход\n"
+        "/balance — посмотреть баланс\n"
+        "/history — последние 10 операций\n"
+        "/help — список команд"
     )
