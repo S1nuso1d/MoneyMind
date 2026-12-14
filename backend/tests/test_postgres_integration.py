@@ -8,7 +8,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.bot.users import get_or_create_user
-from app.models import Account, User
+from app.bot.finance import calculate_balance
+from app.models import Account, Transaction, User
 
 
 @pytest.mark.asyncio
@@ -53,6 +54,28 @@ async def test_postgres_connection_and_user_persistence() -> None:
             assert account.opening_balance == Decimal("1250.5000")
             assert account.created_at.tzinfo is not None
             assert account.updated_at.tzinfo is not None
+
+            transaction = Transaction(
+                account_id=account.id,
+                kind="income",
+                amount=Decimal("100.2500"),
+                category="Salary",
+                description="Monthly salary",
+            )
+            session.add(transaction)
+            await session.commit()
+            await session.refresh(transaction)
+
+            assert transaction.id is not None
+            assert transaction.amount == Decimal("100.2500")
+            assert transaction.kind == "income"
+            assert transaction.occurred_at.tzinfo is not None
+
+        async with session_factory() as session:
+            persisted_account = await session.get(Account, account.id)
+            assert persisted_account is not None
+            balance = await calculate_balance(session, persisted_account)
+            assert balance == Decimal("1350.7500")
 
         async with session_factory() as session:
             existing_user = await get_or_create_user(session, telegram_id)
