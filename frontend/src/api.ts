@@ -8,6 +8,13 @@ export type ApiTransaction = {
   occurred_at: string;
 };
 
+export type ApiAccount = {
+  account_id: string;
+  name: string;
+  currency: string;
+  opening_balance: string;
+};
+
 export type AccountSummary = {
   account_id: string;
   account_name: string;
@@ -24,6 +31,7 @@ export type DashboardSummary = {
 };
 
 type CreateTransaction = {
+  account_id: string;
   kind: "income" | "expense";
   amount: string;
   category?: string;
@@ -79,6 +87,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const moneyApi = {
+  getAccounts: () => request<ApiAccount[]>("/accounts"),
   getDashboard: () => request<DashboardSummary>("/dashboard/summary"),
   getTransactions: () => request<ApiTransaction[]>("/transactions?limit=50&offset=0"),
   createTransaction: (payload: CreateTransaction) =>
