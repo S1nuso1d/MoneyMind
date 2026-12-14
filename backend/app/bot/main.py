@@ -1,6 +1,7 @@
 import asyncio
 
 from aiogram import Bot, Dispatcher
+from aiogram.types import BotCommand
 
 from app.bot.handlers import router
 from app.core.config import settings
@@ -22,6 +23,17 @@ async def run_bot() -> None:
     bot = Bot(token=token.get_secret_value())
     dispatcher = create_dispatcher()
     try:
+        await bot.set_my_commands(
+            [
+                BotCommand(command="start", description="Открыть MoneyMind"),
+                BotCommand(command="help", description="Список команд"),
+                BotCommand(command="account", description="Создать счёт"),
+                BotCommand(command="income", description="Добавить доход"),
+                BotCommand(command="expense", description="Добавить расход"),
+                BotCommand(command="balance", description="Посмотреть баланс"),
+                BotCommand(command="history", description="История операций"),
+            ]
+        )
         await dispatcher.start_polling(bot)
     finally:
         await bot.session.close()
