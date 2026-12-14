@@ -14,7 +14,7 @@ def signed_init_data(*, auth_date: int = 1_700_000_000, user: object = None) -> 
     payload = {
         "auth_date": str(auth_date),
         "query_id": "test-query",
-        "user": json.dumps(user or {"id": 12345, "first_name": "Test"}),
+        "user": json.dumps({"id": 12345, "first_name": "Test"} if user is None else user),
     }
     data_check_string = "\n".join(
         f"{key}={value}" for key, value in sorted(payload.items())
