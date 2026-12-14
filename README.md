@@ -100,7 +100,20 @@ docker-compose.yml
    docker compose logs -f bot
    ```
 
-   Send `/start` to your bot in Telegram. The first launch creates a user record; repeated `/start` commands reuse the same account.\n\n   The first finance commands are available:\n\n   | Command | Purpose | Example |\n   |---|---|---|\n   | `/account` | Create your first account | `/account EUR Main account` |\n   | `/income` | Record income | `/income 2500 Salary` |\n   | `/expense` | Record an expense | `/expense 18.50 Food Lunch` |\n   | `/balance` | Show the current balance | `/balance` |\n   | `/history` | Show the latest 10 transactions | `/history` |\n   | `/help` | Show available commands | `/help` |\n\n   Amounts support up to four decimal places. The current bot version supports one account per user; multi-account selection is planned.
+   Send `/start` to your bot in Telegram. The first launch creates a user record; repeated `/start` commands reuse the same account.
+
+   The first finance commands are available:
+
+   | Command | Purpose | Example |
+   |---|---|---|
+   | `/account` | Create your first account | `/account EUR Main account` |
+   | `/income` | Record income | `/income 2500 Salary` |
+   | `/expense` | Record an expense | `/expense 18.50 Food Lunch` |
+   | `/balance` | Show the current balance | `/balance` |
+   | `/history` | Show the latest 10 transactions | `/history` |
+   | `/help` | Show available commands | `/help` |
+
+   Amounts support up to four decimal places. The current bot version supports one account per user; multi-account selection is planned.
 
 6. Open the API documentation:
 
