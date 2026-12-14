@@ -12,3 +12,12 @@
 .row-action:hover{background:#2b382e;color:#dce9dd}
 .row-action.danger-action:hover{background:#3a2624;color:#efa49a}
 @media(max-width:560px){.transaction-row{grid-template-columns:34px minmax(90px,1fr) auto auto}.transaction-actions{gap:0}.row-action{width:24px;height:24px}}
+
+.transaction-filters{display:grid;grid-template-columns:repeat(5,minmax(110px,1fr));gap:10px;padding:0 0 16px;border-bottom:1px solid #2a352e}
+.filter-field{display:grid;gap:6px;min-width:0}
+.filter-field>span{font-size:9px;color:#8e9b92}
+.filter-field .text-input{height:36px;font-size:10px;min-width:0}
+.filter-actions{display:flex;align-items:flex-end;gap:7px;grid-column:1/-1}
+.filter-actions .button-primary,.filter-actions .button-secondary{height:35px;font-size:10px}
+@media(max-width:850px){.transaction-filters{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){.transaction-filters{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.filter-actions{flex-wrap:wrap}.filter-actions button{flex:1}}

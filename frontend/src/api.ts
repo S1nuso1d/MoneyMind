@@ -97,10 +97,29 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+export type TransactionFilters = {
+  accountId?: string;
+  kind?: "income" | "expense";
+  category?: string;
+  dateFrom?: string;
+  dateTo?: string;
+};
+
+function transactionQuery(filters: TransactionFilters = {}): string {
+  const params = new URLSearchParams({ limit: "100", offset: "0" });
+  if (filters.accountId) params.set("account_id", filters.accountId);
+  if (filters.kind) params.set("kind", filters.kind);
+  if (filters.category?.trim()) params.set("category", filters.category.trim());
+  if (filters.dateFrom) params.set("date_from", `${filters.dateFrom}T00:00:00Z`);
+  if (filters.dateTo) params.set("date_to", `${filters.dateTo}T23:59:59.999999Z`);
+  return params.toString();
+}
+
 export const moneyApi = {
   getAccounts: () => request<ApiAccount[]>("/accounts"),
   getDashboard: () => request<DashboardSummary>("/dashboard/summary"),
-  getTransactions: () => request<ApiTransaction[]>("/transactions?limit=50&offset=0"),
+  getTransactions: (filters?: TransactionFilters) =>
+    request<ApiTransaction[]>(`/transactions?${transactionQuery(filters)}`),
   createTransaction: (payload: CreateTransaction) =>
     request<ApiTransaction>("/transactions", {
       method: "POST",

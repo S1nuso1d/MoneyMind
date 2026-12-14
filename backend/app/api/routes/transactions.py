@@ -1,4 +1,5 @@
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -26,13 +27,43 @@ async def list_transactions(
     session: DatabaseSession,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    account_id: UUID | None = None,
+    kind: Literal["income", "expense"] | None = None,
+    category: Annotated[str | None, Query(min_length=1, max_length=80)] = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
 ) -> list[Transaction]:
-    """Return transactions belonging only to the authenticated Telegram user."""
+    """Return only the user's transactions, optionally narrowed by filters."""
+    for date_value in (date_from, date_to):
+        if date_value is not None and date_value.utcoffset() is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Date filters must include timezone information.",
+            )
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="date_from must be earlier than or equal to date_to.",
+        )
+
     statement = (
         select(Transaction)
         .join(Account, Transaction.account_id == Account.id)
         .where(Account.user_id == user.id)
-        .order_by(Transaction.occurred_at.desc(), Transaction.id.desc())
+    )
+    if account_id is not None:
+        statement = statement.where(Transaction.account_id == account_id)
+    if kind is not None:
+        statement = statement.where(Transaction.kind == kind)
+    if category is not None:
+        statement = statement.where(Transaction.category == category)
+    if date_from is not None:
+        statement = statement.where(Transaction.occurred_at >= date_from)
+    if date_to is not None:
+        statement = statement.where(Transaction.occurred_at <= date_to)
+
+    statement = (
+        statement.order_by(Transaction.occurred_at.desc(), Transaction.id.desc())
         .limit(limit)
         .offset(offset)
     )

@@ -354,3 +354,88 @@ def test_delete_transaction_returns_not_found_for_unowned_transaction(user) -> N
     assert response.status_code == 404
     assert session.deleted is None
     assert session.committed is False
+
+
+def test_list_transactions_applies_all_supported_filters(user) -> None:
+    account_id = uuid4()
+    date_from = "2026-12-01T00:00:00Z"
+    date_to = "2026-12-31T23:59:59Z"
+    session = FakeSession()
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+    app.dependency_overrides[get_db_session] = override_session(session)
+
+    try:
+        response = client.get(
+            "/api/v1/transactions",
+            params={
+                "account_id": str(account_id),
+                "kind": "expense",
+                "category": "Food",
+                "date_from": date_from,
+                "date_to": date_to,
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    parameters = session.statement.compile().params.values()
+    assert user.id in parameters
+    assert account_id in parameters
+    assert "expense" in parameters
+    assert "Food" in parameters
+    assert datetime(2026, 12, 1, tzinfo=UTC) in parameters
+    assert datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC) in parameters
+
+
+def test_list_transactions_rejects_reversed_date_range(user) -> None:
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+
+    try:
+        response = client.get(
+            "/api/v1/transactions",
+            params={
+                "date_from": "2026-12-31T00:00:00Z",
+                "date_to": "2026-12-01T00:00:00Z",
+            },
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "date_from must be earlier than or equal to date_to."
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "?kind=transfer",
+        "?category=",
+        f"?category={'x' * 81}",
+        "?date_from=not-a-date",
+    ],
+)
+def test_list_transactions_rejects_invalid_filters(query: str, user) -> None:
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+
+    try:
+        response = client.get(f"/api/v1/transactions{query}")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+
+
+def test_list_transactions_rejects_timezone_naive_date_filter(user) -> None:
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+
+    try:
+        response = client.get(
+            "/api/v1/transactions",
+            params={"date_from": "2026-12-01T00:00:00"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Date filters must include timezone information."
