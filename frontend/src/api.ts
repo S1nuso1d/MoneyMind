@@ -1,5 +1,6 @@
 export type ApiTransaction = {
   id: string;
+  account_id: string;
   kind: "income" | "expense";
   amount: string;
   category: string | null;
@@ -57,9 +58,11 @@ function authHeaders(): HeadersInit {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(authHeaders());
+  new Headers(init?.headers).forEach((value, key) => headers.set(key, value));
   const response = await fetch(`${API_BASE_URL}/api/v1${path}`, {
     ...init,
-    headers: { ...authHeaders(), ...init?.headers },
+    headers,
   });
 
   if (response.status === 401) {
