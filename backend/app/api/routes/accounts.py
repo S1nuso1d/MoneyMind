@@ -1,13 +1,15 @@
 from typing import Annotated
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_telegram_user
 from app.db.session import get_db_session
 from app.models import Account, User
-from app.schemas.account import AccountRead
+from app.schemas.account import AccountCreate, AccountRead
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
 
@@ -40,3 +42,52 @@ async def list_accounts(
         )
         for account in accounts
     ]
+
+
+@router.post(
+    "",
+    response_model=AccountRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create an account for the current user",
+)
+async def create_account(
+    payload: AccountCreate,
+    user: CurrentUser,
+    session: DatabaseSession,
+) -> AccountRead:
+    """Create an account owned by the authenticated Telegram user."""
+    existing = await session.scalar(
+        select(Account.id).where(
+            Account.user_id == user.id,
+            Account.name == payload.name,
+        )
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this name already exists.",
+        )
+
+    account = Account(
+        id=uuid4(),
+        user_id=user.id,
+        name=payload.name,
+        currency=payload.currency,
+        opening_balance=payload.opening_balance,
+    )
+    session.add(account)
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this name already exists.",
+        ) from exc
+    await session.refresh(account)
+    return AccountRead(
+        account_id=account.id,
+        name=account.name,
+        currency=account.currency,
+        opening_balance=account.opening_balance,
+    )
