@@ -1,4 +1,4 @@
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Numeric, String, Uuid
+from sqlalchemy import CheckConstraint, DateTime, Index, Numeric, String, Uuid
 
 from app.models import Account, Transaction
 
