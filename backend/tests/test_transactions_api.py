@@ -135,7 +135,7 @@ def test_create_transaction_persists_income(user) -> None:
         app.dependency_overrides.clear()
 
     assert response.status_code == 201
-    assert response.json()["amount"] == "125.5000"
+    assert Decimal(response.json()["amount"]) == Decimal("125.50")
     assert session.committed is True
     assert session.added.account_id == account.id
     assert session.added.kind == "income"
