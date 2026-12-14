@@ -133,6 +133,7 @@ def test_create_transaction_persists_income(user) -> None:
         response = client.post(
             "/api/v1/transactions",
             json={
+                "account_id": str(account.id),
                 "kind": "income",
                 "amount": "125.50",
                 "category": "Salary",
@@ -147,9 +148,11 @@ def test_create_transaction_persists_income(user) -> None:
     assert session.committed is True
     assert session.added.account_id == account.id
     assert session.added.kind == "income"
+    assert user.id in session.statement.compile().params.values()
+    assert account.id in session.statement.compile().params.values()
 
 
-def test_create_transaction_returns_conflict_without_account(user) -> None:
+def test_create_transaction_returns_not_found_for_unowned_account(user) -> None:
     session = FakeSession()
     app.dependency_overrides[get_current_telegram_user] = override_user(user)
     app.dependency_overrides[get_db_session] = override_session(session)
@@ -157,23 +160,28 @@ def test_create_transaction_returns_conflict_without_account(user) -> None:
     try:
         response = client.post(
             "/api/v1/transactions",
-            json={"kind": "expense", "amount": "12.00"},
+            json={
+                "account_id": str(uuid4()),
+                "kind": "expense",
+                "amount": "12.00",
+            },
         )
     finally:
         app.dependency_overrides.clear()
 
-    assert response.status_code == 409
+    assert response.status_code == 404
     assert session.committed is False
 
 
 @pytest.mark.parametrize(
     "payload",
     [
-        {"kind": "transfer", "amount": "10"},
-        {"kind": "expense", "amount": "0"},
-        {"kind": "expense", "amount": "-1"},
-        {"kind": "expense", "amount": "1.12345"},
-        {"kind": "expense", "amount": "NaN"},
+        {"kind": "transfer", "amount": "10", "account_id": str(uuid4())},
+        {"kind": "expense", "amount": "0", "account_id": str(uuid4())},
+        {"kind": "expense", "amount": "-1", "account_id": str(uuid4())},
+        {"kind": "expense", "amount": "1.12345", "account_id": str(uuid4())},
+        {"kind": "expense", "amount": "NaN", "account_id": str(uuid4())},
+        {"kind": "expense", "amount": "1"},
     ],
 )
 def test_create_transaction_rejects_invalid_payload(payload: dict[str, str], user) -> None:
@@ -198,6 +206,7 @@ def test_create_transaction_accepts_explicit_occurrence_time(user) -> None:
         response = client.post(
             "/api/v1/transactions",
             json={
+                "account_id": str(account.id),
                 "kind": "expense",
                 "amount": "18.25",
                 "category": "Food",
