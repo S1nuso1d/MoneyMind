@@ -1,6 +1,6 @@
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -53,7 +53,7 @@ async def test_create_user_account_persists_first_account() -> None:
     user = SimpleNamespace(id=uuid4())
     session = SimpleNamespace(
         scalar=AsyncMock(side_effect=[user, None]),
-        add=AsyncMock(),
+        add=Mock(),
         flush=AsyncMock(),
     )
 
@@ -62,7 +62,7 @@ async def test_create_user_account_persists_first_account() -> None:
     assert account.user_id == user.id
     assert account.name == "Main"
     assert account.currency == "EUR"
-    session.add.assert_awaited_once_with(account)
+    session.add.assert_called_once_with(account)
     session.flush.assert_awaited_once()
 
 
@@ -104,7 +104,7 @@ async def test_add_transaction_persists_valid_transaction() -> None:
     assert transaction.amount == Decimal("12.3400")
     assert transaction.category == "Food"
     assert transaction.description == "Lunch"
-    session.add.assert_awaited_once_with(transaction)
+    session.add.assert_called_once_with(transaction)
     session.flush.assert_awaited_once()
 
 
