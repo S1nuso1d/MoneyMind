@@ -2,7 +2,7 @@ from decimal import Decimal, InvalidOperation
 
 from aiogram import Router
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
 from app.bot.finance import (
     add_transaction,
@@ -12,14 +12,32 @@ from app.bot.finance import (
     get_user_account,
 )
 from app.bot.users import get_or_create_user
+from app.core.config import settings
 from app.db.session import AsyncSessionFactory
 
 router = Router(name="moneymind")
 
 
+def _webapp_keyboard() -> InlineKeyboardMarkup | None:
+    """Build a Telegram Mini App button only for a configured HTTPS URL."""
+    url = settings.telegram_webapp_url
+    if not url or not url.startswith("https://"):
+        return None
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="💰 Открыть MoneyMind",
+                    web_app=WebAppInfo(url=url),
+                )
+            ]
+        ]
+    )
+
+
 @router.message(CommandStart())
 async def start_handler(message: Message) -> None:
-    """Register the Telegram account and show the welcome message."""
+    """Register the Telegram account and show the MoneyMind welcome screen."""
     if message.from_user is None:
         return
 
@@ -27,11 +45,29 @@ async def start_handler(message: Message) -> None:
         await get_or_create_user(session, message.from_user.id)
         await session.commit()
 
+    welcome = (
+        "👋 <b>Добро пожаловать в MoneyMind!</b>\n\n"
+        "Твои финансы — под контролем.\n"
+        "Учитывай доходы и расходы, следи за бюджетом и понимай, "
+        "куда уходят деньги.\n\n"
+        "💸 <b>В MoneyMind ты сможешь:</b>\n"
+        "• записывать доходы и расходы;\n"
+        "• управлять счетами и категориями;\n"
+        "• контролировать бюджет;\n"
+        "• изучать статистику и финансовые привычки.\n\n"
+        "Начни с главного — открой своё финансовое пространство 🚀"
+    )
+    keyboard = _webapp_keyboard()
+    if keyboard is None:
+        welcome += (
+            "\n\n<i>Кнопка открытия приложения появится после настройки "
+            "публичного HTTPS-адреса Mini App.</i>"
+        )
+
     await message.answer(
-        "Привет! Я MoneyMind — помощник для управления личными финансами.\n\n"
-        "Чтобы начать, создай счёт командой /account RUB Основной счёт.\n"
-        "Затем добавляй доходы и расходы командами /income и /expense.\n\n"
-        "Используй /help, чтобы посмотреть все команды."
+        welcome,
+        reply_markup=keyboard,
+        parse_mode="HTML",
     )
 
 
@@ -192,7 +228,7 @@ async def help_handler(message: Message) -> None:
     """Describe the bot's available commands."""
     await message.answer(
         "Команды MoneyMind:\n"
-        "/start — регистрация и приветствие\n"
+        "/start — приветствие и открытие приложения\n"
         "/account RUB Основной счёт — создать счёт\n"
         "/income 1200 Зарплата — добавить доход\n"
         "/expense 350 Продукты — добавить расход\n"
