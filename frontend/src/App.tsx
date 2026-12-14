@@ -70,7 +70,7 @@ function App() {
     try {
       const [summary, items, accountItems] = await Promise.all([
         moneyApi.getDashboard(),
-        moneyApi.getTransactions(),
+        moneyApi.getTransactions(transactionFilters),
         moneyApi.getAccounts(),
       ]);
       setDashboard(summary);
