@@ -8,6 +8,12 @@ export type ApiTransaction = {
   occurred_at: string;
 };
 
+export type CreateAccountPayload = {
+  name: string;
+  currency: string;
+  opening_balance: string;
+};
+
 export type ApiAccount = {
   account_id: string;
   name: string;
@@ -117,6 +123,8 @@ function transactionQuery(filters: TransactionFilters = {}): string {
 
 export const moneyApi = {
   getAccounts: () => request<ApiAccount[]>("/accounts"),
+  createAccount: (payload: CreateAccountPayload) =>
+    request<ApiAccount>("/accounts", { method: "POST", body: JSON.stringify(payload) }),
   getDashboard: () => request<DashboardSummary>("/dashboard/summary"),
   getTransactions: (filters?: TransactionFilters) =>
     request<ApiTransaction[]>(`/transactions?${transactionQuery(filters)}`),
