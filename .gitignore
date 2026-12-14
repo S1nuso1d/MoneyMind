@@ -24,3 +24,8 @@ Thumbs.db
 # Build artifacts
 build/
 dist/
+
+# Frontend
+node_modules/
+dist/
+.vite/
