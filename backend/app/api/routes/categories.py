@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_telegram_user
 from app.db.session import get_db_session
-from app.models import Category, User
+from app.models import Category, Transaction, User
 from app.schemas.category import CategoryCreate, CategoryRead, CategoryUpdate
 
 router = APIRouter(prefix="/categories", tags=["categories"])
@@ -134,6 +134,16 @@ async def delete_category(
     session: DatabaseSession,
 ) -> Response:
     category = await get_owned_category(category_id, user, session)
+    linked_transaction_id = await session.scalar(
+        select(Transaction.id)
+        .where(Transaction.category_id == category.id)
+        .limit(1)
+    )
+    if linked_transaction_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This category is used by transactions and cannot be deleted.",
+        )
     await session.delete(category)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
