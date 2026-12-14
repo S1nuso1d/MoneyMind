@@ -9,10 +9,12 @@ from app.core.telegram_auth import unauthorized_init_data, validate_telegram_ini
 from app.db.session import get_db_session
 from app.models import User
 
+DatabaseSession = Annotated[AsyncSession, Depends(get_db_session)]
+
 
 async def get_current_telegram_user(
+    session: DatabaseSession,
     init_data: Annotated[str | None, Header(alias="X-Telegram-Init-Data")] = None,
-    session: AsyncSession = Depends(get_db_session),
 ) -> User:
     """Authenticate a Telegram Mini App request and load its registered user."""
     if not init_data or settings.telegram_bot_token is None:
