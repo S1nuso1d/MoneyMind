@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import {
   ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, CalendarDays, ChevronDown,
-  CircleHelp, CreditCard, Download, Ellipsis, LayoutDashboard, Plus, Search,
+  CircleHelp, CreditCard, Ellipsis, LayoutDashboard, Plus, Search,
   Settings2, Sparkles, Target, TrendingUp, Wallet, X,
 } from "lucide-react";
 import {
@@ -71,7 +71,7 @@ function App() {
     `${item.title} ${item.category}`.toLowerCase().includes(query.toLowerCase()),
   );
 
-  const addTransaction = (event: React.FormEvent<HTMLFormElement>) => {
+  const addTransaction = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const numericAmount = Number(amount.replace(",", "."));
     if (!title.trim() || !Number.isFinite(numericAmount) || numericAmount <= 0) return;
