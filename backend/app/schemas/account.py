@@ -1,7 +1,15 @@
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class AccountCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    currency: str = Field(default="RUB", pattern=r"^[A-Z]{3}$")
+    opening_balance: Decimal = Field(default=Decimal("0.0000"), ge=0, max_digits=19, decimal_places=4)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
 
 class AccountRead(BaseModel):
