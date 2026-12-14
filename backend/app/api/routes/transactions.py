@@ -15,7 +15,11 @@ CurrentUser = Annotated[User, Depends(get_current_telegram_user)]
 DatabaseSession = Annotated[AsyncSession, Depends(get_db_session)]
 
 
-@router.get("", response_model=list[TransactionRead], summary="List the current user's transactions")
+@router.get(
+    "",
+    response_model=list[TransactionRead],
+    summary="List the current user's transactions",
+)
 async def list_transactions(
     user: CurrentUser,
     session: DatabaseSession,
