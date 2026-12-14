@@ -240,13 +240,24 @@ function App() {
         </header>
 
         <div className="content">
-          <div className={`demo-notice ${apiError ? "notice-error" : ""}`}><ShieldCheck size={15} /><span>{loading ? "Загрузка финансовых данных…" : apiError ?? "Баланс и операции из API · графики пока демонстрационные"}</span><span className="notice-dot" /></div>
-          {page === "overview" && <Overview transactions={transactions} balance={balance} incomeThisMonth={incomeThisMonth} expensesThisMonth={expensesThisMonth} onAdd={openAdd} onEdit={openEdit} onDelete={removeTransaction} onPage={setPage} />}
-          {page === "transactions" && <Transactions items={filtered} query={query} onQuery={setQuery} onAdd={openAdd} onEdit={openEdit} onDelete={removeTransaction} accounts={accounts} onApplyFilters={applyTransactionFilters} />}
-          {page === "accounts" && <Accounts accounts={accounts} summaries={dashboard?.accounts ?? []} />}
-          {page === "budgets" && <Budgets />}
-          {page === "analytics" && <Analytics />}
-          {page === "settings" && <SettingsPage />}
+          {loading && <div className="demo-notice"><ShieldCheck size={15} /><span>Загрузка финансовых данных…</span><span className="notice-dot" /></div>}
+          {apiError && <div className="demo-notice notice-error"><ShieldCheck size={15} /><span>{apiError}</span><span className="notice-dot" /></div>}
+          {!loading && accounts.length === 0 ? (
+            <InitialSetup onCreate={async (name, currency, openingBalance) => {
+              await moneyApi.createAccount({ name, currency, opening_balance: openingBalance });
+              await refreshData();
+            }} />
+          ) : (
+            <>
+              <div className="demo-notice"><ShieldCheck size={15} /><span>Баланс и операции загружаются из вашего аккаунта</span><span className="notice-dot" /></div>
+              {page === "overview" && <Overview transactions={transactions} balance={balance} incomeThisMonth={incomeThisMonth} expensesThisMonth={expensesThisMonth} onAdd={openAdd} onEdit={openEdit} onDelete={removeTransaction} onPage={setPage} />}
+              {page === "transactions" && <Transactions items={filtered} query={query} onQuery={setQuery} onAdd={openAdd} onEdit={openEdit} onDelete={removeTransaction} accounts={accounts} onApplyFilters={applyTransactionFilters} />}
+              {page === "accounts" && <Accounts accounts={accounts} summaries={dashboard?.accounts ?? []} />}
+              {page === "budgets" && <Budgets />}
+              {page === "analytics" && <Analytics />}
+              {page === "settings" && <SettingsPage />}
+            </>
+          )}
         </div>
       </main>
 
@@ -279,6 +290,51 @@ function App() {
       </div>}
     </div>
   );
+}
+
+function InitialSetup({ onCreate }: { onCreate: (name: string, currency: string, openingBalance: string) => Promise<void> }) {
+  const [name, setName] = useState("Основной счёт");
+  const [currency, setCurrency] = useState("RUB");
+  const [openingBalance, setOpeningBalance] = useState("0");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const parsed = Number(openingBalance.replace(",", "."));
+      if (!Number.isFinite(parsed) || parsed < 0) throw new Error("Начальный баланс должен быть неотрицательным числом.");
+      await onCreate(name.trim(), currency, parsed.toFixed(4));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Не удалось создать счёт.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return <section className="setup-wrap">
+    <form className="panel setup-card" onSubmit={submit}>
+      <div className="setup-mark"><Wallet size={25} /></div>
+      <span className="eyebrow">НАЧАЛО РАБОТЫ</span>
+      <h1>Добро пожаловать в MoneyMind</h1>
+      <p>Настроим ваше финансовое пространство. Выберите основную валюту и создайте первый счёт.</p>
+      <label className="field-label" htmlFor="setup-account-name">Название счёта</label>
+      <input id="setup-account-name" className="text-input" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} required />
+      <label className="field-label" htmlFor="setup-currency">Основная валюта</label>
+      <select id="setup-currency" className="text-input" value={currency} onChange={(event) => setCurrency(event.target.value)}>
+        <option value="RUB">Российский рубль (₽)</option>
+        <option value="USD">Доллар США ($)</option>
+        <option value="EUR">Евро (€)</option>
+      </select>
+      <label className="field-label" htmlFor="setup-opening-balance">Начальный баланс</label>
+      <input id="setup-opening-balance" className="text-input" type="number" min="0" step="0.0001" value={openingBalance} onChange={(event) => setOpeningBalance(event.target.value)} required />
+      {error && <p className="setup-error">{error}</p>}
+      <button className="button-primary setup-submit" type="submit" disabled={saving || !name.trim()}>{saving ? "Создаём счёт…" : "Создать счёт и продолжить"} <ArrowUpRight size={16} /></button>
+      <span className="setup-footnote">По умолчанию выбраны рубли. Валюту и баланс можно будет учитывать отдельно для каждого счёта.</span>
+    </form>
+  </section>;
 }
 
 function PageHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: ReactNode }) {
