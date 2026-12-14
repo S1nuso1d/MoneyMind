@@ -28,6 +28,7 @@ class FakeSession:
         self.items = items or []
         self.statement = None
         self.added = None
+        self.deleted = None
         self.committed = False
 
     async def scalar(self, statement: object) -> object | None:
@@ -44,6 +45,9 @@ class FakeSession:
             instance.id = uuid4()
             if instance.occurred_at is None:
                 instance.occurred_at = datetime.now(UTC)
+
+    async def delete(self, instance: object) -> None:
+        self.deleted = instance
 
     async def commit(self) -> None:
         self.committed = True
@@ -219,3 +223,134 @@ def test_create_transaction_accepts_explicit_occurrence_time(user) -> None:
     assert response.status_code == 201
     assert response.json()["kind"] == "expense"
     assert session.added.occurred_at.isoformat() == "2026-12-01T10:30:00+00:00"
+
+
+
+def make_transaction():
+    return SimpleNamespace(
+        id=uuid4(),
+        account_id=uuid4(),
+        kind="expense",
+        amount=Decimal("45.0000"),
+        category="Food",
+        description="Groceries",
+        occurred_at=datetime(2026, 12, 1, 10, 30, tzinfo=UTC),
+    )
+
+
+def test_update_transaction_changes_only_provided_fields(user) -> None:
+    transaction = make_transaction()
+    session = FakeSession(account=transaction)
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+    app.dependency_overrides[get_db_session] = override_session(session)
+
+    try:
+        response = client.patch(
+            f"/api/v1/transactions/{transaction.id}",
+            json={"amount": "52.75", "description": "Weekly groceries"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert Decimal(response.json()["amount"]) == Decimal("52.75")
+    assert response.json()["description"] == "Weekly groceries"
+    assert response.json()["category"] == "Food"
+    assert transaction.kind == "expense"
+    assert session.committed is True
+    assert user.id in session.statement.compile().params.values()
+    assert transaction.id in session.statement.compile().params.values()
+
+
+def test_update_transaction_returns_not_found_for_unowned_transaction(user) -> None:
+    session = FakeSession()
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+    app.dependency_overrides[get_db_session] = override_session(session)
+
+    try:
+        response = client.patch(
+            f"/api/v1/transactions/{uuid4()}",
+            json={"amount": "12.00"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 404
+    assert session.committed is False
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"amount": None},
+        {"amount": "0"},
+        {"amount": "-1"},
+        {"amount": "1.12345"},
+        {"kind": "transfer"},
+        {"kind": None},
+        {"occurred_at": None},
+    ],
+)
+def test_update_transaction_rejects_invalid_payload(payload: dict[str, object], user) -> None:
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+
+    try:
+        response = client.patch(f"/api/v1/transactions/{uuid4()}", json=payload)
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+
+
+def test_update_transaction_can_clear_optional_text_fields(user) -> None:
+    transaction = make_transaction()
+    session = FakeSession(account=transaction)
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+    app.dependency_overrides[get_db_session] = override_session(session)
+
+    try:
+        response = client.patch(
+            f"/api/v1/transactions/{transaction.id}",
+            json={"category": None, "description": None},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.json()["category"] is None
+    assert response.json()["description"] is None
+
+
+def test_delete_transaction_returns_no_content(user) -> None:
+    transaction = make_transaction()
+    session = FakeSession(account=transaction)
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+    app.dependency_overrides[get_db_session] = override_session(session)
+
+    try:
+        response = client.delete(f"/api/v1/transactions/{transaction.id}")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert session.deleted is transaction
+    assert session.committed is True
+    assert user.id in session.statement.compile().params.values()
+    assert transaction.id in session.statement.compile().params.values()
+
+
+def test_delete_transaction_returns_not_found_for_unowned_transaction(user) -> None:
+    session = FakeSession()
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+    app.dependency_overrides[get_db_session] = override_session(session)
+
+    try:
+        response = client.delete(f"/api/v1/transactions/{uuid4()}")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 404
+    assert session.deleted is None
+    assert session.committed is False
