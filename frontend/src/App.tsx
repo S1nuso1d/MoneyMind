@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { moneyApi, type ApiAccount, type DashboardSummary } from "./api";
 import {
   Activity, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, CalendarDays,
-  Check, ChevronDown, Download, Ellipsis, Filter,
+  Check, ChevronDown, Download, Ellipsis, Filter, Pencil, Trash2,
   LayoutDashboard, Menu, Plus, Search, Settings, ShieldCheck,
   Sparkles, Target, TrendingDown, TrendingUp, Wallet, X,
 } from "lucide-react";
@@ -15,6 +15,7 @@ type Page = "overview" | "transactions" | "accounts" | "budgets" | "analytics" |
 type Kind = "income" | "expense";
 type Transaction = {
   id: string;
+  accountId: string;
   title: string;
   category: string;
   date: string;
@@ -81,6 +82,7 @@ function App() {
       const accountNames = new Map(summary.accounts.map((account) => [account.account_id, account.account_name]));
       setTransactions(items.map((item) => ({
         id: item.id,
+        accountId: item.account_id,
         title: item.description || item.category || (item.kind === "income" ? "Доход" : "Расход"),
         category: item.category || "Без категории",
         date: new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.occurred_at)),
@@ -102,6 +104,7 @@ function App() {
     void refreshData();
   }, []);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [kind, setKind] = useState<Kind>("expense");
   const [query, setQuery] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
@@ -123,19 +126,29 @@ function App() {
     if (!title.trim() || !Number.isFinite(parsed) || parsed <= 0) return;
     setApiError(null);
     try {
-      if (!selectedAccountId) {
-        setApiError("Сначала создайте счёт через Telegram-бота, затем повторите попытку.");
-        return;
+      if (editingTransaction) {
+        await moneyApi.updateTransaction(editingTransaction.id, {
+          kind,
+          amount: parsed.toFixed(2),
+          category,
+          description: title.trim(),
+        });
+      } else {
+        if (!selectedAccountId) {
+          setApiError("Сначала создайте счёт через Telegram-бота, затем повторите попытку.");
+          return;
+        }
+        await moneyApi.createTransaction({
+          account_id: selectedAccountId,
+          kind,
+          amount: parsed.toFixed(2),
+          category,
+          description: title.trim(),
+        });
       }
-      await moneyApi.createTransaction({
-        account_id: selectedAccountId,
-        kind,
-        amount: parsed.toFixed(2),
-        category,
-        description: title.trim(),
-      });
       setTitle("");
       setAmount("");
+      setEditingTransaction(null);
       setModalOpen(false);
       await refreshData();
     } catch (error) {
@@ -144,8 +157,33 @@ function App() {
   };
 
   const openAdd = (nextKind: Kind = "expense") => {
+    setEditingTransaction(null);
+    setTitle("");
+    setAmount("");
+    setCategory("Покупки");
     setKind(nextKind);
     setModalOpen(true);
+  };
+
+  const openEdit = (item: Transaction) => {
+    setEditingTransaction(item);
+    setKind(item.kind);
+    setTitle(item.title);
+    setAmount(String(item.amount));
+    setCategory(item.category);
+    setSelectedAccountId(item.accountId);
+    setModalOpen(true);
+  };
+
+  const removeTransaction = async (item: Transaction) => {
+    if (!window.confirm(`Удалить операцию «${item.title}»?`)) return;
+    setApiError(null);
+    try {
+      await moneyApi.deleteTransaction(item.id);
+      await refreshData();
+    } catch (error) {
+      setApiError(error instanceof Error ? error.message : "Не удалось удалить операцию.");
+    }
   };
 
   return (
@@ -177,8 +215,8 @@ function App() {
 
         <div className="content">
           <div className={`demo-notice ${apiError ? "notice-error" : ""}`}><ShieldCheck size={15} /><span>{loading ? "Загрузка финансовых данных…" : apiError ?? "Баланс и операции из API · графики пока демонстрационные"}</span><span className="notice-dot" /></div>
-          {page === "overview" && <Overview transactions={transactions} balance={balance} incomeThisMonth={incomeThisMonth} expensesThisMonth={expensesThisMonth} onAdd={openAdd} onPage={setPage} />}
-          {page === "transactions" && <Transactions items={filtered} query={query} onQuery={setQuery} onAdd={openAdd} />}
+          {page === "overview" && <Overview transactions={transactions} balance={balance} incomeThisMonth={incomeThisMonth} expensesThisMonth={expensesThisMonth} onAdd={openAdd} onEdit={openEdit} onDelete={removeTransaction} onPage={setPage} />}
+          {page === "transactions" && <Transactions items={filtered} query={query} onQuery={setQuery} onAdd={openAdd} onEdit={openEdit} onDelete={removeTransaction} />}
           {page === "accounts" && <Accounts accounts={accounts} summaries={dashboard?.accounts ?? []} />}
           {page === "budgets" && <Budgets />}
           {page === "analytics" && <Analytics />}
@@ -186,16 +224,16 @@ function App() {
         </div>
       </main>
 
-      {modalOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setModalOpen(false); }}>
+      {modalOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) { setModalOpen(false); setEditingTransaction(null); } }}>
         <form className="transaction-modal" onSubmit={addTransaction}>
-          <div className="modal-head"><div><span className="eyebrow">НОВАЯ ОПЕРАЦИЯ</span><h2>Добавить операцию</h2></div><button type="button" className="icon-button" onClick={() => setModalOpen(false)} aria-label="Закрыть"><X size={19} /></button></div>
+          <div className="modal-head"><div><span className="eyebrow">{editingTransaction ? "РЕДАКТИРОВАНИЕ" : "НОВАЯ ОПЕРАЦИЯ"}</span><h2>{editingTransaction ? "Изменить операцию" : "Добавить операцию"}</h2></div><button type="button" className="icon-button" onClick={() => { setModalOpen(false); setEditingTransaction(null); }} aria-label="Закрыть"><X size={19} /></button></div>
           <div className="segmented"><button type="button" className={kind === "expense" ? "selected expense-selected" : ""} onClick={() => setKind("expense")}><ArrowUpRight size={16} /> Расход</button><button type="button" className={kind === "income" ? "selected income-selected" : ""} onClick={() => setKind("income")}><ArrowDownLeft size={16} /> Доход</button></div>
-          <label className="field-label" htmlFor="transaction-account">Счёт списания / зачисления</label><select id="transaction-account" className="text-input" value={selectedAccountId} onChange={(event) => setSelectedAccountId(event.target.value)} required disabled={accounts.length === 0}>{accounts.map((account) => <option key={account.account_id} value={account.account_id}>{account.name} · {account.currency}</option>)}</select>
+          {!editingTransaction && <><label className="field-label" htmlFor="transaction-account">Счёт списания / зачисления</label><select id="transaction-account" className="text-input" value={selectedAccountId} onChange={(event) => setSelectedAccountId(event.target.value)} required disabled={accounts.length === 0}>{accounts.map((account) => <option key={account.account_id} value={account.account_id}>{account.name} · {account.currency}</option>)}</select></>}
           <label className="field-label">Сумма</label><div className="amount-input"><input autoFocus type="number" min="0.01" step="0.01" placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} required /><span>{accounts.find((account) => account.account_id === selectedAccountId)?.currency ?? "—"}</span></div>
           <label className="field-label" htmlFor="transaction-title">Название</label><input id="transaction-title" className="text-input" placeholder="Например, Продукты" value={title} onChange={(event) => setTitle(event.target.value)} required />
-          <label className="field-label" htmlFor="transaction-category">Категория</label><select id="transaction-category" className="text-input" value={category} onChange={(event) => setCategory(event.target.value)}><option>Покупки</option><option>Жильё</option><option>Кафе</option><option>Транспорт</option><option>Работа</option><option>Другое</option></select>
-          {accounts.length === 0 && <p className="field-hint">У вас пока нет счетов. Создайте счёт командой /account в Telegram-боте.</p>}
-          <div className="modal-actions"><button type="button" className="button-secondary" onClick={() => setModalOpen(false)}>Отмена</button><button type="submit" className="button-primary" disabled={accounts.length === 0}><Check size={16} /> Сохранить операцию</button></div>
+          <label className="field-label" htmlFor="transaction-category">Категория</label><select id="transaction-category" className="text-input" value={category} onChange={(event) => setCategory(event.target.value)}>{!["Покупки", "Жильё", "Кафе", "Транспорт", "Работа", "Другое"].includes(category) && <option value={category}>{category}</option>}<option>Покупки</option><option>Жильё</option><option>Кафе</option><option>Транспорт</option><option>Работа</option><option>Другое</option></select>
+          {!editingTransaction && accounts.length === 0 && <p className="field-hint">У вас пока нет счетов. Создайте счёт командой /account в Telegram-боте.</p>}
+          <div className="modal-actions"><button type="button" className="button-secondary" onClick={() => { setModalOpen(false); setEditingTransaction(null); }}>Отмена</button><button type="submit" className="button-primary" disabled={!editingTransaction && accounts.length === 0}><Check size={16} /> {editingTransaction ? "Сохранить изменения" : "Сохранить операцию"}</button></div>
         </form>
       </div>}
     </div>
@@ -206,7 +244,7 @@ function PageHeading({ eyebrow, title, description, action }: { eyebrow: string;
   return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{action}</div>;
 }
 
-function Overview({ transactions, balance, incomeThisMonth, expensesThisMonth, onAdd, onPage }: { transactions: Transaction[]; balance: number; incomeThisMonth: number; expensesThisMonth: number; onAdd: (kind?: Kind) => void; onPage: (page: Page) => void }) {
+function Overview({ transactions, balance, incomeThisMonth, expensesThisMonth, onAdd, onEdit, onDelete, onPage }: { transactions: Transaction[]; balance: number; incomeThisMonth: number; expensesThisMonth: number; onAdd: (kind?: Kind) => void; onEdit: (item: Transaction) => void; onDelete: (item: Transaction) => void; onPage: (page: Page) => void }) {
   return <>
     <PageHeading eyebrow="ВОСКРЕСЕНЬЕ, 14 ДЕКАБРЯ" title="Добрый вечер 👋" description="Вот что происходит с вашими финансами." action={<button className="button-primary" onClick={() => onAdd("expense")}><Plus size={17} /> Новая операция</button>} />
     <section className="summary-grid">
@@ -218,16 +256,16 @@ function Overview({ transactions, balance, incomeThisMonth, expensesThisMonth, o
       <div className="panel trend-panel"><div className="panel-heading"><div><h3>Денежный поток</h3><p>Доходы и расходы за последние 6 месяцев</p></div><button className="select-button">Последние 6 мес. <ChevronDown size={14} /></button></div><div className="chart-legend"><span><i className="legend-income" /> Доходы</span><span><i className="legend-expense" /> Расходы</span></div><div className="line-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={trend} margin={{ top: 8, right: 4, left: -22, bottom: 0 }}><defs><linearGradient id="incomeGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#b9e769" stopOpacity={0.2} /><stop offset="100%" stopColor="#b9e769" stopOpacity={0} /></linearGradient><linearGradient id="expenseGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#83a8f4" stopOpacity={0.16} /><stop offset="100%" stopColor="#83a8f4" stopOpacity={0} /></linearGradient></defs><CartesianGrid stroke="#28312d" strokeDasharray="3 5" vertical={false} /><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "#829089", fontSize: 11 }} dy={10} /><YAxis axisLine={false} tickLine={false} tick={{ fill: "#829089", fontSize: 10 }} tickFormatter={(value: number) => `€${value / 1000}k`} /><Tooltip contentStyle={{ background: "#1c2520", border: "1px solid #35443a", borderRadius: 12, color: "#edf4ef" }} /><Area type="monotone" dataKey="income" name="Доходы" stroke="#b9e769" strokeWidth={2.5} fill="url(#incomeGradient)" /><Area type="monotone" dataKey="expenses" name="Расходы" stroke="#83a8f4" strokeWidth={2.5} fill="url(#expenseGradient)" /></AreaChart></ResponsiveContainer></div></div>
       <div className="panel spending-panel"><div className="panel-heading"><div><h3>Структура расходов</h3><p>Распределение по категориям</p></div><button className="icon-button" aria-label="Дополнительно"><Ellipsis size={19} /></button></div><div className="donut-wrap"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={spending} dataKey="value" nameKey="name" innerRadius={66} outerRadius={88} paddingAngle={4} stroke="none">{spending.map((item) => <Cell key={item.name} fill={item.color} />)}</Pie><Tooltip contentStyle={{ background: "#1c2520", border: "1px solid #35443a", borderRadius: 12, color: "#edf4ef" }} /></PieChart></ResponsiveContainer><div className="donut-center"><strong>€1 130</strong><span>всего</span></div></div><div className="category-legend">{spending.map((item) => <div key={item.name}><span><i style={{ background: item.color }} />{item.name}</span><strong>{money(item.value)}</strong></div>)}</div></div>
     </section>
-    <section className="panel recent-panel"><div className="panel-heading"><div><h3>Последние операции</h3><p>Недавняя активность по всем счетам</p></div><button className="text-button" onClick={() => onPage("transactions")}>Все операции <span>→</span></button></div><TransactionRows items={transactions.slice(0, 4)} /></section>
+    <section className="panel recent-panel"><div className="panel-heading"><div><h3>Последние операции</h3><p>Недавняя активность по всем счетам</p></div><button className="text-button" onClick={() => onPage("transactions")}>Все операции <span>→</span></button></div><TransactionRows items={transactions.slice(0, 4)} onEdit={onEdit} onDelete={onDelete} /></section>
   </>;
 }
 
-function TransactionRows({ items }: { items: Transaction[] }) {
-  return <div className="transaction-list">{items.map((item) => <div className="transaction-row" key={item.id}><div className="transaction-symbol">{item.icon}</div><div className="transaction-main"><strong>{item.title}</strong><span>{item.category} · {item.date}</span></div><div className="transaction-account">{item.account}</div><strong className={`transaction-amount ${item.kind === "income" ? "positive" : ""}`}>{item.kind === "income" ? "+" : "−"}{money(item.amount)}</strong></div>)}</div>;
+function TransactionRows({ items, onEdit, onDelete }: { items: Transaction[]; onEdit: (item: Transaction) => void; onDelete: (item: Transaction) => void }) {
+  return <div className="transaction-list">{items.map((item) => <div className="transaction-row" key={item.id}><div className="transaction-symbol">{item.icon}</div><div className="transaction-main"><strong>{item.title}</strong><span>{item.category} · {item.date}</span></div><div className="transaction-account">{item.account}</div><strong className={`transaction-amount ${item.kind === "income" ? "positive" : ""}`}>{item.kind === "income" ? "+" : "−"}{money(item.amount)}</strong><div className="transaction-actions"><button type="button" className="row-action" aria-label="Редактировать операцию" title="Редактировать" onClick={() => onEdit(item)}><Pencil size={14} /></button><button type="button" className="row-action danger-action" aria-label="Удалить операцию" title="Удалить" onClick={() => onDelete(item)}><Trash2 size={14} /></button></div></div>)}</div>;
 }
 
-function Transactions({ items, query, onQuery, onAdd }: { items: Transaction[]; query: string; onQuery: (value: string) => void; onAdd: (kind?: Kind) => void }) {
-  return <><PageHeading eyebrow="УПРАВЛЕНИЕ ФИНАНСАМИ" title="Операции" description="Все ваши доходы и расходы в одном месте." action={<button className="button-primary" onClick={() => onAdd()}><Plus size={17} /> Добавить</button>} /><div className="panel transactions-panel"><div className="toolbar"><div className="search-field"><Search size={17} /><input placeholder="Поиск по операциям..." value={query} onChange={(event) => onQuery(event.target.value)} /></div><button className="button-secondary"><Filter size={16} /> Фильтры</button><button className="button-secondary export-button"><Download size={16} /> Экспорт</button></div><div className="table-heading"><span>ОПЕРАЦИЯ</span><span>СЧЁТ</span><span>СУММА</span></div><TransactionRows items={items} />{items.length === 0 && <div className="empty-state">Операции не найдены</div>}</div></>;
+function Transactions({ items, query, onQuery, onAdd, onEdit, onDelete }: { items: Transaction[]; query: string; onQuery: (value: string) => void; onAdd: (kind?: Kind) => void; onEdit: (item: Transaction) => void; onDelete: (item: Transaction) => void }) {
+  return <><PageHeading eyebrow="УПРАВЛЕНИЕ ФИНАНСАМИ" title="Операции" description="Все ваши доходы и расходы в одном месте." action={<button className="button-primary" onClick={() => onAdd()}><Plus size={17} /> Добавить</button>} /><div className="panel transactions-panel"><div className="toolbar"><div className="search-field"><Search size={17} /><input placeholder="Поиск по операциям..." value={query} onChange={(event) => onQuery(event.target.value)} /></div><button className="button-secondary"><Filter size={16} /> Фильтры</button><button className="button-secondary export-button"><Download size={16} /> Экспорт</button></div><div className="table-heading"><span>ОПЕРАЦИЯ</span><span>СЧЁТ</span><span>СУММА</span></div><TransactionRows items={items} onEdit={onEdit} onDelete={onDelete} />{items.length === 0 && <div className="empty-state">Операции не найдены</div>}</div></>;
 }
 
 function Accounts({ accounts, summaries }: { accounts: ApiAccount[]; summaries: DashboardSummary["accounts"] }) {
