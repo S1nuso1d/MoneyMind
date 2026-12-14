@@ -253,3 +253,106 @@ async def test_balance_handler_ignores_message_without_sender() -> None:
     await handlers.balance_handler(msg)
 
     msg.answer.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_account_handler_ignores_missing_sender() -> None:
+    msg = message("/account EUR Main", sender_id=None)
+
+    await handlers.account_handler(msg)
+
+    msg.answer.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_account_handler_ignores_missing_text() -> None:
+    msg = message(None)
+
+    await handlers.account_handler(msg)
+
+    msg.answer.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_transaction_handler_ignores_missing_text() -> None:
+    msg = message(None)
+
+    await handlers._transaction_handler(msg, "income")
+
+    msg.answer.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_transaction_handler_saves_income_without_category(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = patch_session(monkeypatch)
+    account = SimpleNamespace(currency="EUR")
+    monkeypatch.setattr(handlers, "get_user_account", AsyncMock(return_value=account))
+    save_transaction = AsyncMock()
+    monkeypatch.setattr(handlers, "add_transaction", save_transaction)
+    msg = message("/income 100")
+
+    await handlers._transaction_handler(msg, "income")
+
+    save_transaction.assert_awaited_once_with(
+        session,
+        account,
+        "income",
+        Decimal("100"),
+        None,
+        None,
+    )
+    assert "Доход сохранён: +100.0000 EUR" in msg.answer.await_args.args[0]
+    assert "Без категории" in msg.answer.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_income_handler_delegates_to_transaction_handler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transaction_handler = AsyncMock()
+    monkeypatch.setattr(handlers, "_transaction_handler", transaction_handler)
+    msg = message("/income 100")
+
+    await handlers.income_handler(msg)
+
+    transaction_handler.assert_awaited_once_with(msg, "income")
+
+
+@pytest.mark.asyncio
+async def test_expense_handler_delegates_to_transaction_handler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transaction_handler = AsyncMock()
+    monkeypatch.setattr(handlers, "_transaction_handler", transaction_handler)
+    msg = message("/expense 100")
+
+    await handlers.expense_handler(msg)
+
+    transaction_handler.assert_awaited_once_with(msg, "expense")
+
+
+@pytest.mark.asyncio
+async def test_history_handler_formats_expense_without_category(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_session(monkeypatch)
+    account = SimpleNamespace(name="Main", currency="EUR")
+    transaction = SimpleNamespace(
+        kind="expense",
+        amount=Decimal("10.00"),
+        category=None,
+    )
+    monkeypatch.setattr(handlers, "get_user_account", AsyncMock(return_value=account))
+    monkeypatch.setattr(
+        handlers,
+        "get_recent_transactions",
+        AsyncMock(return_value=[transaction]),
+    )
+    msg = message("/history")
+
+    await handlers.history_handler(msg)
+
+    assert "−10.0000 EUR" in msg.answer.await_args.args[0]
+    assert "Без категории" in msg.answer.await_args.args[0]
