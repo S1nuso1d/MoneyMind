@@ -21,6 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base
 
 if TYPE_CHECKING:
+    from app.models.transaction import Transaction
     from app.models.user import User
 
 
@@ -52,6 +53,11 @@ class Account(Base):
         server_default=text("0.0000"),
     )
     user: Mapped[User] = relationship("User", back_populates="accounts")
+    transactions: Mapped[list[Transaction]] = relationship(
+        "Transaction",
+        back_populates="account",
+        passive_deletes="all",
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
