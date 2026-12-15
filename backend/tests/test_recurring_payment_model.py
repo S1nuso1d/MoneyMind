@@ -11,6 +11,8 @@ def test_recurring_payment_model_has_positive_amount_and_owner_fields():
     assert isinstance(table.c.account_id.type, Uuid)
     assert isinstance(table.c.next_due_date.type, Date)
     assert isinstance(table.c.is_active.type, Boolean)
+    assert table.c.kind.default.arg == "expense"
+    assert any(item.name == "ck_recurring_payments_kind" for item in table.constraints)
     assert any(item.name == "ck_recurring_payments_amount_positive" for item in table.constraints)
 
 
