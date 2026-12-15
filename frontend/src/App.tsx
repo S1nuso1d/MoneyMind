@@ -45,7 +45,7 @@ function convertAmount(value: string, sourceCurrency: string, displayCurrency: s
   const sourcePerDisplayUnit = rates[sourceCurrency];
   if (!sourcePerDisplayUnit) return null;
   try {
-    return decimalDivide(value, sourcePerDisplayUnit, currencyFractionDigits(displayCurrency));
+    return decimalDivide(value, sourcePerDisplayUnit, 12);
   } catch {
     return null;
   }
