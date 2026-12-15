@@ -70,8 +70,8 @@ function App() {
   const [selectedAccountId, setSelectedAccountId] = useState("");
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
-  const [displayCurrency, setDisplayCurrency] = useState("RUB");
-  const [exchangeRates, setExchangeRates] = useState<Record<string, number>>({ RUB: 1 });
+  const [displayCurrency, setDisplayCurrency] = useState("");
+  const [exchangeRates, setExchangeRates] = useState<Record<string, number>>({});
   const [rateDate, setRateDate] = useState("");
   const [rateError, setRateError] = useState<string | null>(null);
   const [recurringPayments, setRecurringPayments] = useState<ApiRecurringPayment[]>([]);
