@@ -8,6 +8,8 @@ from app.api.routes.categories import router as categories_router
 from app.api.routes.dashboard import router as dashboard_router
 from app.api.routes.health import router as health_router
 from app.api.routes.onboarding import router as onboarding_router
+from app.api.routes.preferences import router as preferences_router
+from app.api.routes.recurring_payments import router as recurring_payments_router
 from app.api.routes.transactions import router as transactions_router
 from app.core.config import settings
 from app.db.session import engine
@@ -35,12 +37,10 @@ app.include_router(categories_router, prefix=settings.api_v1_prefix)
 app.include_router(transactions_router, prefix=settings.api_v1_prefix)
 app.include_router(dashboard_router, prefix=settings.api_v1_prefix)
 app.include_router(onboarding_router, prefix=settings.api_v1_prefix)
+app.include_router(preferences_router, prefix=settings.api_v1_prefix)
+app.include_router(recurring_payments_router, prefix=settings.api_v1_prefix)
 
 
 @app.get("/", tags=["root"])
 async def root() -> dict[str, str]:
-    return {
-        "name": settings.app_name,
-        "status": "running",
-        "docs": "/docs",
-    }
+    return {"name": settings.app_name, "status": "running", "docs": "/docs"}

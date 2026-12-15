@@ -1,8 +1,9 @@
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.currency import get_conversion_rate
 from app.models import Account, Transaction, User
 
 
@@ -99,3 +100,27 @@ async def get_recent_transactions(
         .limit(limit)
     )
     return list(result.all())
+
+
+async def get_user_display_currency(
+    session: AsyncSession,
+    telegram_id: int,
+) -> str:
+    """Return the user's preferred currency for financial summaries."""
+    user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
+    return user.display_currency if user is not None else "RUB"
+
+
+async def convert_amount_for_display(
+    amount: Decimal,
+    source_currency: str,
+    display_currency: str,
+) -> Decimal | None:
+    """Convert an amount for display without changing its stored account currency."""
+    rate = await get_conversion_rate(source_currency, display_currency)
+    if rate is None:
+        return None
+    return (amount / Decimal(str(rate))).quantize(
+        Decimal("0.0001"),
+        rounding=ROUND_HALF_UP,
+    )

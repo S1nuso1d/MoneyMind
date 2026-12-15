@@ -56,6 +56,7 @@ async def test_account_handler_creates_account(monkeypatch: pytest.MonkeyPatch) 
     account = SimpleNamespace(name="Main account", currency="EUR")
     create_account = AsyncMock(return_value=account)
     monkeypatch.setattr(handlers, "create_user_account", create_account)
+    monkeypatch.setattr(handlers, "get_user_display_currency", AsyncMock(return_value="EUR"))
     msg = message("/account eur Main account")
 
     await handlers.account_handler(msg)
@@ -138,6 +139,10 @@ async def test_transaction_handler_saves_expense(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(handlers, "get_user_account", AsyncMock(return_value=account))
     save_transaction = AsyncMock()
     monkeypatch.setattr(handlers, "add_transaction", save_transaction)
+    monkeypatch.setattr(handlers, "get_user_display_currency", AsyncMock(return_value="EUR"))
+    monkeypatch.setattr(
+        handlers, "convert_amount_for_display", AsyncMock(return_value=Decimal("25.50"))
+    )
     msg = message("/expense 25.50 Food Lunch")
 
     await handlers._transaction_handler(msg, "expense")
@@ -183,11 +188,15 @@ async def test_balance_handler_shows_calculated_balance(monkeypatch: pytest.Monk
         "calculate_balance",
         AsyncMock(return_value=Decimal("125.5000")),
     )
+    monkeypatch.setattr(handlers, "get_user_display_currency", AsyncMock(return_value="EUR"))
+    monkeypatch.setattr(
+        handlers, "convert_amount_for_display", AsyncMock(return_value=Decimal("125.5000"))
+    )
     msg = message("/balance")
 
     await handlers.balance_handler(msg)
 
-    assert "125.5000 EUR" in msg.answer.await_args.args[0]
+    assert "125.50 EUR" in msg.answer.await_args.args[0]
 
 
 @pytest.mark.asyncio
@@ -207,6 +216,7 @@ async def test_history_handler_reports_empty_history(monkeypatch: pytest.MonkeyP
     account = SimpleNamespace(name="Main", currency="EUR")
     monkeypatch.setattr(handlers, "get_user_account", AsyncMock(return_value=account))
     monkeypatch.setattr(handlers, "get_recent_transactions", AsyncMock(return_value=[]))
+    monkeypatch.setattr(handlers, "get_user_display_currency", AsyncMock(return_value="EUR"))
     msg = message("/history")
 
     await handlers.history_handler(msg)
@@ -229,11 +239,13 @@ async def test_history_handler_lists_transactions(monkeypatch: pytest.MonkeyPatc
         "get_recent_transactions",
         AsyncMock(return_value=[transaction]),
     )
+    monkeypatch.setattr(handlers, "get_user_display_currency", AsyncMock(return_value="EUR"))
+    monkeypatch.setattr(handlers, "get_conversion_rate", AsyncMock(return_value=1.0))
     msg = message("/history")
 
     await handlers.history_handler(msg)
 
-    assert "+100.0000 EUR" in msg.answer.await_args.args[0]
+    assert "+100.00 EUR" in msg.answer.await_args.args[0]
     assert "Salary" in msg.answer.await_args.args[0]
 
 
@@ -291,6 +303,10 @@ async def test_transaction_handler_saves_income_without_category(
     monkeypatch.setattr(handlers, "get_user_account", AsyncMock(return_value=account))
     save_transaction = AsyncMock()
     monkeypatch.setattr(handlers, "add_transaction", save_transaction)
+    monkeypatch.setattr(handlers, "get_user_display_currency", AsyncMock(return_value="EUR"))
+    monkeypatch.setattr(
+        handlers, "convert_amount_for_display", AsyncMock(return_value=Decimal("100.00"))
+    )
     msg = message("/income 100")
 
     await handlers._transaction_handler(msg, "income")
@@ -303,7 +319,7 @@ async def test_transaction_handler_saves_income_without_category(
         None,
         None,
     )
-    assert "Доход сохранён: +100.0000 EUR" in msg.answer.await_args.args[0]
+    assert "Доход сохранён: +100.00 EUR" in msg.answer.await_args.args[0]
     assert "Без категории" in msg.answer.await_args.args[0]
 
 
@@ -350,9 +366,71 @@ async def test_history_handler_formats_expense_without_category(
         "get_recent_transactions",
         AsyncMock(return_value=[transaction]),
     )
+    monkeypatch.setattr(handlers, "get_user_display_currency", AsyncMock(return_value="EUR"))
+    monkeypatch.setattr(handlers, "get_conversion_rate", AsyncMock(return_value=1.0))
+    msg = message("/history")
+
+    await handlers.history_handler(msg)
+
+    assert "−10.00 EUR" in msg.answer.await_args.args[0]
+    assert "Без категории" in msg.answer.await_args.args[0]
+
+
+
+@pytest.mark.asyncio
+async def test_transaction_handler_falls_back_when_exchange_rate_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_session(monkeypatch)
+    account = SimpleNamespace(currency="EUR")
+    monkeypatch.setattr(handlers, "get_user_account", AsyncMock(return_value=account))
+    monkeypatch.setattr(handlers, "get_user_display_currency", AsyncMock(return_value="RUB"))
+    monkeypatch.setattr(handlers, "add_transaction", AsyncMock())
+    monkeypatch.setattr(handlers, "convert_amount_for_display", AsyncMock(return_value=None))
+    msg = message("/expense 25 Food")
+
+    await handlers._transaction_handler(msg, "expense")
+
+    assert "−25.0000 EUR" in msg.answer.await_args.args[0]
+    assert "Курс конвертации сейчас недоступен" in msg.answer.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_balance_handler_falls_back_when_exchange_rate_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_session(monkeypatch)
+    account = SimpleNamespace(name="Main", currency="EUR")
+    monkeypatch.setattr(handlers, "get_user_account", AsyncMock(return_value=account))
+    monkeypatch.setattr(
+        handlers, "calculate_balance", AsyncMock(return_value=Decimal("125.00"))
+    )
+    monkeypatch.setattr(handlers, "get_user_display_currency", AsyncMock(return_value="RUB"))
+    monkeypatch.setattr(handlers, "convert_amount_for_display", AsyncMock(return_value=None))
+    msg = message("/balance")
+
+    await handlers.balance_handler(msg)
+
+    assert "125.0000 EUR" in msg.answer.await_args.args[0]
+    assert "Курс конвертации сейчас недоступен" in msg.answer.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_history_handler_falls_back_when_exchange_rate_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patch_session(monkeypatch)
+    account = SimpleNamespace(name="Main", currency="EUR")
+    transaction = SimpleNamespace(kind="expense", amount=Decimal("10.00"), category="Food")
+    monkeypatch.setattr(handlers, "get_user_account", AsyncMock(return_value=account))
+    monkeypatch.setattr(
+        handlers, "get_recent_transactions", AsyncMock(return_value=[transaction])
+    )
+    monkeypatch.setattr(handlers, "get_user_display_currency", AsyncMock(return_value="RUB"))
+    monkeypatch.setattr(handlers, "get_conversion_rate", AsyncMock(return_value=None))
     msg = message("/history")
 
     await handlers.history_handler(msg)
 
     assert "−10.0000 EUR" in msg.answer.await_args.args[0]
-    assert "Без категории" in msg.answer.await_args.args[0]
+    assert "Курс конвертации сейчас недоступен" in msg.answer.await_args.args[0]

@@ -1,0 +1,64 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.dependencies import get_current_telegram_user
+from app.core.currency import CurrencyRateError, fetch_exchange_rates
+from app.db.session import get_db_session
+from app.models import User
+from app.schemas.preferences import ExchangeRatesRead, PreferencesRead, PreferencesUpdate
+
+router = APIRouter(prefix="/settings", tags=["settings"])
+CurrentUser = Annotated[User, Depends(get_current_telegram_user)]
+DatabaseSession = Annotated[AsyncSession, Depends(get_db_session)]
+
+
+@router.get("/preferences", response_model=PreferencesRead)
+async def get_preferences(user: CurrentUser) -> PreferencesRead:
+    return PreferencesRead(display_currency=user.display_currency)
+
+
+@router.patch("/preferences", response_model=PreferencesRead)
+async def update_preferences(
+    payload: PreferencesUpdate,
+    user: CurrentUser,
+    session: DatabaseSession,
+) -> PreferencesRead:
+    user.display_currency = payload.display_currency
+    await session.commit()
+    await session.refresh(user)
+    return PreferencesRead(display_currency=user.display_currency)
+
+
+@router.get("/exchange-rates", response_model=ExchangeRatesRead)
+async def get_exchange_rates(
+    base: Annotated[str, Query(pattern=r"^[A-Z]{3}$")] = "RUB",
+    symbols: Annotated[str, Query(min_length=3, max_length=100)] = "EUR,USD",
+) -> ExchangeRatesRead:
+    requested = sorted(
+        {item.strip().upper() for item in symbols.split(",") if item.strip()}
+    )
+    if not requested or any(len(item) != 3 or not item.isalpha() for item in requested):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Provide comma-separated ISO 4217 currency codes.",
+        )
+    if base in requested:
+        requested.remove(base)
+    if not requested:
+        return ExchangeRatesRead(base=base, date="", rates={base: 1.0})
+
+    try:
+        updated_at, rates = await fetch_exchange_rates(base, requested)
+    except CurrencyRateError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Не удалось получить актуальные курсы валют. Повторите попытку позже.",
+        ) from exc
+
+    return ExchangeRatesRead(
+        base=base,
+        date=updated_at,
+        rates=rates,
+    )
