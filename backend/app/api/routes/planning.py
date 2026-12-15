@@ -98,7 +98,12 @@ async def budget_read(
     usage = (spent / item.amount * Decimal("100")).quantize(Decimal("0.01"))
     return BudgetRead(
         id=item.id, account_id=item.account_id, category=item.category, amount=item.amount,
-        currency=item.currency, period=item.period, starts_on=item.starts_on, is_active=item.is_active,
+        currency=item.currency,
+        period=item.period,
+        starts_on=item.starts_on,
+        current_period_start=period_start,
+        current_period_end=end,
+        is_active=item.is_active,
         spent=spent, remaining=remaining, usage_percent=usage,
     )
 
