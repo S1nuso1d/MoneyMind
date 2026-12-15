@@ -38,7 +38,7 @@ const navItems: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
 ];
 
 const money = (value: number, currency = "RUB") => new Intl.NumberFormat("ru-RU", {
-  style: "currency", currency, maximumFractionDigits: 2,
+  style: "currency", currency,
 }).format(value);
 
 function convertAmount(value: number, sourceCurrency: string, displayCurrency: string, rates: Record<string, number>): number | null {
