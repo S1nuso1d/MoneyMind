@@ -37,6 +37,21 @@ def quantize_currency_amount(amount: Decimal, currency: str) -> Decimal:
     return amount.quantize(quantum, rounding=ROUND_HALF_UP)
 
 
+def validate_currency_amount(amount: Decimal, currency: str) -> Decimal:
+    """Reject monetary values that exceed the ISO currency's minor-unit precision."""
+    if not amount.is_finite():
+        raise ValueError("Amount must be a finite decimal value.")
+    code = normalize_currency_code(currency)
+    digits = currency_minor_units(code)
+    quantum = Decimal(1).scaleb(-digits)
+    if amount != amount.quantize(quantum, rounding=ROUND_HALF_UP):
+        raise ValueError(
+            f"{code} supports at most {digits} decimal places. "
+            "Adjust the amount before saving."
+        )
+    return amount
+
+
 def format_currency_amount(amount: Decimal, currency: str) -> str:
     """Format an amount with the currency's standard number of decimal places."""
     code = normalize_currency_code(currency)
