@@ -476,6 +476,18 @@ def test_anomalies_do_not_flag_small_or_normal_changes(user):
     assert response.json()["alerts"] == []
 
 
+def test_first_due_on_or_after_skips_old_weekly_and_monthly_occurrences():
+    from app.api.routes.planning import first_due_on_or_after
+
+    assert first_due_on_or_after(
+        date(2020, 1, 1), date(2026, 12, 15), "weekly", 1
+    ) == date(2026, 12, 16)
+
+    assert first_due_on_or_after(
+        date(2020, 1, 31), date(2026, 12, 15), "monthly", 1
+    ) >= date(2026, 12, 15)
+
+
 def test_period_bounds_roll_forward_from_original_anchor():
     from app.api.routes.planning import period_bounds
 
