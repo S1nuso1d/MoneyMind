@@ -63,7 +63,7 @@ async def dispatch_due_payment_reminders(bot: Bot) -> int:
                         .where(
                             RecurringPayment.user_id == user.id,
                             RecurringPayment.is_active.is_(True),
-                            RecurringPayment.next_due_date == reminder_date,
+                            RecurringPayment.next_due_date <= reminder_date,
                         )
                     )
                 ).all()
@@ -106,11 +106,13 @@ async def dispatch_due_payment_reminders(bot: Bot) -> int:
                         else current_balance - payment.amount
                     )
                     due_label = payment.next_due_date.strftime("%d.%m.%Y")
-                    day_label = (
-                        "сегодня"
-                        if preferences.days_before_payment == 0
-                        else f"через {preferences.days_before_payment} дн."
-                    )
+                    days_until_due = (payment.next_due_date - local_today).days
+                    if days_until_due < 0:
+                        day_label = f"просрочен на {abs(days_until_due)} дн."
+                    elif days_until_due == 0:
+                        day_label = "сегодня"
+                    else:
+                        day_label = f"через {days_until_due} дн."
                     title = (
                         "Напоминание о поступлении"
                         if payment.kind == "income"
