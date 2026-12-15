@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { moneyApi, type ApiAccount, type DashboardSummary, type TransactionFilters } from "./api";
+import { moneyApi, type ApiAccount, type ApiSpendingCategory, type DashboardSummary, type TransactionFilters } from "./api";
 import {
   Activity, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, CalendarDays,
   Check, ChevronDown, Download, Ellipsis, Filter, Pencil, Trash2,
@@ -7,8 +7,7 @@ import {
   Sparkles, Target, TrendingDown, TrendingUp, Wallet, X,
 } from "lucide-react";
 import {
-  Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
-  Tooltip, XAxis, YAxis,
+  Cell, Pie, PieChart, ResponsiveContainer, Tooltip,
 } from "recharts";
 
 type Page = "overview" | "transactions" | "accounts" | "budgets" | "analytics" | "settings";
@@ -23,24 +22,9 @@ type Transaction = {
   kind: Kind;
   icon: string;
   account: string;
+  currency: string;
+  occurredAt: string;
 };
-
-const spending = [
-  { name: "Покупки", value: 420, color: "#b9e769" },
-  { name: "Жильё", value: 310, color: "#83a8f4" },
-  { name: "Кафе", value: 185, color: "#d7a7f5" },
-  { name: "Транспорт", value: 120, color: "#f4bd75" },
-  { name: "Другое", value: 95, color: "#78928a" },
-];
-
-const trend = [
-  { month: "Июл", income: 3100, expenses: 2100 },
-  { month: "Авг", income: 3400, expenses: 2350 },
-  { month: "Сен", income: 3250, expenses: 2200 },
-  { month: "Окт", income: 3900, expenses: 2500 },
-  { month: "Ноя", income: 3600, expenses: 2400 },
-  { month: "Дек", income: 4100, expenses: 2180 },
-];
 
 const navItems: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "Обзор", icon: LayoutDashboard },
@@ -50,15 +34,23 @@ const navItems: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "analytics", label: "Аналитика", icon: Activity },
 ];
 
-const money = (value: number) => new Intl.NumberFormat("ru-RU", {
-  style: "currency", currency: "EUR", maximumFractionDigits: 2,
+const money = (value: number, currency = "RUB") => new Intl.NumberFormat("ru-RU", {
+  style: "currency", currency, maximumFractionDigits: 2,
 }).format(value);
+
+const categoryColors = ["#b9e769", "#83a8f4", "#d7a7f5", "#f4bd75", "#78928a", "#e58f82"];
+
+function toLocalDateTimeInput(value: Date): string {
+  const local = new Date(value.getTime() - value.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
 
 function App() {
   const [page, setPage] = useState<Page>("overview");
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
   const [accounts, setAccounts] = useState<ApiAccount[]>([]);
+  const [spendingData, setSpendingData] = useState<ApiSpendingCategory[]>([]);
   const [transactionFilters, setTransactionFilters] = useState<TransactionFilters>({});
   const [selectedAccountId, setSelectedAccountId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -73,14 +65,19 @@ function App() {
         moneyApi.getTransactions(transactionFilters),
         moneyApi.getAccounts(),
       ]);
+      const spendingItems = accountItems[0]
+        ? await moneyApi.getSpendingByCategory(accountItems[0].account_id)
+        : [];
       setDashboard(summary);
       setAccounts(accountItems);
+      setSpendingData(spendingItems);
       setSelectedAccountId((current) =>
         accountItems.some((account) => account.account_id === current)
           ? current
           : accountItems[0]?.account_id ?? "",
       );
       const accountNames = new Map(summary.accounts.map((account) => [account.account_id, account.account_name]));
+      const accountCurrencies = new Map(summary.accounts.map((account) => [account.account_id, account.currency]));
       setTransactions(items.map((item) => ({
         id: item.id,
         accountId: item.account_id,
@@ -91,6 +88,8 @@ function App() {
         kind: item.kind,
         icon: item.kind === "income" ? "💸" : "🧾",
         account: accountNames.get(item.account_id) ?? "Счёт",
+        currency: accountCurrencies.get(item.account_id) ?? "RUB",
+        occurredAt: item.occurred_at,
       })));
     } catch (error) {
       setApiError(error instanceof Error ? error.message : "Не удалось загрузить данные.");
@@ -111,7 +110,8 @@ function App() {
   const [mobileNav, setMobileNav] = useState(false);
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState("");
-  const [category, setCategory] = useState("Покупки");
+  const [category, setCategory] = useState("");
+  const [occurredAt, setOccurredAt] = useState(() => toLocalDateTimeInput(new Date()));
 
   const applyTransactionFilters = async (filters: TransactionFilters) => {
     setTransactionFilters(filters);
@@ -120,6 +120,7 @@ function App() {
     try {
       const items = await moneyApi.getTransactions(filters);
       const accountNames = new Map((dashboard?.accounts ?? []).map((account) => [account.account_id, account.account_name]));
+      const accountCurrencies = new Map((dashboard?.accounts ?? []).map((account) => [account.account_id, account.currency]));
       setTransactions(items.map((item) => ({
         id: item.id,
         accountId: item.account_id,
@@ -156,8 +157,9 @@ function App() {
         await moneyApi.updateTransaction(editingTransaction.id, {
           kind,
           amount: parsed.toFixed(2),
-          category,
+          category: category.trim() || null,
           description: title.trim(),
+          occurred_at: new Date(occurredAt).toISOString(),
         });
       } else {
         if (!selectedAccountId) {
@@ -168,12 +170,15 @@ function App() {
           account_id: selectedAccountId,
           kind,
           amount: parsed.toFixed(2),
-          category,
+          category: category.trim() || undefined,
           description: title.trim(),
+          occurred_at: new Date(occurredAt).toISOString(),
         });
       }
       setTitle("");
       setAmount("");
+      setCategory("");
+      setOccurredAt(toLocalDateTimeInput(new Date()));
       setEditingTransaction(null);
       setModalOpen(false);
       await refreshData();
@@ -186,7 +191,8 @@ function App() {
     setEditingTransaction(null);
     setTitle("");
     setAmount("");
-    setCategory("Покупки");
+    setCategory("");
+    setOccurredAt(toLocalDateTimeInput(new Date()));
     setKind(nextKind);
     setModalOpen(true);
   };
@@ -196,7 +202,8 @@ function App() {
     setKind(item.kind);
     setTitle(item.title);
     setAmount(String(item.amount));
-    setCategory(item.category);
+    setCategory(item.category === "Без категории" ? "" : item.category);
+    setOccurredAt(toLocalDateTimeInput(new Date(item.occurredAt)));
     setSelectedAccountId(item.accountId);
     setModalOpen(true);
   };
@@ -236,7 +243,7 @@ function App() {
         <header className="topbar">
           <button className="icon-button mobile-menu" aria-label="Открыть меню" onClick={() => setMobileNav(true)}><Menu size={20} /></button>
           <div className="breadcrumb">Моё пространство <span>/</span> <strong>{navItems.find((item) => item.id === page)?.label ?? "Настройки"}</strong></div>
-          <div className="top-actions"><span className="date-label"><CalendarDays size={15} /> 14 декабря 2026</span><button className="icon-button notification" aria-label="Уведомления"><Bell size={18} /><i /></button><div className="top-avatar">D</div></div>
+          <div className="top-actions"><span className="date-label"><CalendarDays size={15} /> {new Date().toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" })}</span><button className="icon-button notification" aria-label="Уведомления"><Bell size={18} /><i /></button><div className="top-avatar">D</div></div>
         </header>
 
         <div className="content">
@@ -250,40 +257,26 @@ function App() {
           ) : (
             <>
               <div className="demo-notice"><ShieldCheck size={15} /><span>Баланс и операции загружаются из вашего аккаунта</span><span className="notice-dot" /></div>
-              {page === "overview" && <Overview transactions={transactions} balance={balance} incomeThisMonth={incomeThisMonth} expensesThisMonth={expensesThisMonth} onAdd={openAdd} onEdit={openEdit} onDelete={removeTransaction} onPage={setPage} />}
+              {page === "overview" && <Overview transactions={transactions} balance={balance} incomeThisMonth={incomeThisMonth} expensesThisMonth={expensesThisMonth} currency={primaryAccount?.currency ?? "RUB"} spending={spendingData} onAdd={openAdd} onEdit={openEdit} onDelete={removeTransaction} onPage={setPage} />}
               {page === "transactions" && <Transactions items={filtered} query={query} onQuery={setQuery} onAdd={openAdd} onEdit={openEdit} onDelete={removeTransaction} accounts={accounts} onApplyFilters={applyTransactionFilters} />}
               {page === "accounts" && <Accounts accounts={accounts} summaries={dashboard?.accounts ?? []} />}
               {page === "budgets" && <Budgets />}
-              {page === "analytics" && <Analytics />}
+              {page === "analytics" && <Analytics summary={dashboard} currency={primaryAccount?.currency ?? "RUB"} />}
               {page === "settings" && <SettingsPage />}
             </>
           )}
         </div>
       </main>
 
-      <nav className="mobile-bottom-nav" aria-label="Основная навигация">
-        {navItems.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            className={`mobile-nav-item ${page === id ? "active" : ""}`}
-            aria-current={page === id ? "page" : undefined}
-            onClick={() => setPage(id)}
-          >
-            <Icon size={19} strokeWidth={1.9} />
-            <span>{label}</span>
-          </button>
-        ))}
-      </nav>
-
       {modalOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) { setModalOpen(false); setEditingTransaction(null); } }}>
         <form className="transaction-modal" onSubmit={addTransaction}>
           <div className="modal-head"><div><span className="eyebrow">{editingTransaction ? "РЕДАКТИРОВАНИЕ" : "НОВАЯ ОПЕРАЦИЯ"}</span><h2>{editingTransaction ? "Изменить операцию" : "Добавить операцию"}</h2></div><button type="button" className="icon-button" onClick={() => { setModalOpen(false); setEditingTransaction(null); }} aria-label="Закрыть"><X size={19} /></button></div>
           <div className="segmented"><button type="button" className={kind === "expense" ? "selected expense-selected" : ""} onClick={() => setKind("expense")}><ArrowUpRight size={16} /> Расход</button><button type="button" className={kind === "income" ? "selected income-selected" : ""} onClick={() => setKind("income")}><ArrowDownLeft size={16} /> Доход</button></div>
           {!editingTransaction && <><label className="field-label" htmlFor="transaction-account">Счёт списания / зачисления</label><select id="transaction-account" className="text-input" value={selectedAccountId} onChange={(event) => setSelectedAccountId(event.target.value)} required disabled={accounts.length === 0}>{accounts.map((account) => <option key={account.account_id} value={account.account_id}>{account.name} · {account.currency}</option>)}</select></>}
+          <label className="field-label">Дата и время операции</label><input className="text-input" type="datetime-local" value={occurredAt} onChange={(event) => setOccurredAt(event.target.value)} required />
           <label className="field-label">Сумма</label><div className="amount-input"><input autoFocus type="number" min="0.01" step="0.01" placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} required /><span>{accounts.find((account) => account.account_id === selectedAccountId)?.currency ?? "—"}</span></div>
           <label className="field-label" htmlFor="transaction-title">Название</label><input id="transaction-title" className="text-input" placeholder="Например, Продукты" value={title} onChange={(event) => setTitle(event.target.value)} required />
-          <label className="field-label" htmlFor="transaction-category">Категория</label><select id="transaction-category" className="text-input" value={category} onChange={(event) => setCategory(event.target.value)}>{!["Покупки", "Жильё", "Кафе", "Транспорт", "Работа", "Другое"].includes(category) && <option value={category}>{category}</option>}<option>Покупки</option><option>Жильё</option><option>Кафе</option><option>Транспорт</option><option>Работа</option><option>Другое</option></select>
+          <label className="field-label" htmlFor="transaction-category">Категория</label><input id="transaction-category" className="text-input" maxLength={80} placeholder="Например, Продукты" value={category} onChange={(event) => setCategory(event.target.value)} />
           {!editingTransaction && accounts.length === 0 && <p className="field-hint">У вас пока нет счетов. Создайте счёт командой /account в Telegram-боте.</p>}
           <div className="modal-actions"><button type="button" className="button-secondary" onClick={() => { setModalOpen(false); setEditingTransaction(null); }}>Отмена</button><button type="submit" className="button-primary" disabled={!editingTransaction && accounts.length === 0}><Check size={16} /> {editingTransaction ? "Сохранить изменения" : "Сохранить операцию"}</button></div>
         </form>
@@ -341,24 +334,33 @@ function PageHeading({ eyebrow, title, description, action }: { eyebrow: string;
   return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{action}</div>;
 }
 
-function Overview({ transactions, balance, incomeThisMonth, expensesThisMonth, onAdd, onEdit, onDelete, onPage }: { transactions: Transaction[]; balance: number; incomeThisMonth: number; expensesThisMonth: number; onAdd: (kind?: Kind) => void; onEdit: (item: Transaction) => void; onDelete: (item: Transaction) => void; onPage: (page: Page) => void }) {
+function Overview({ transactions, balance, incomeThisMonth, expensesThisMonth, currency, spending, onAdd, onEdit, onDelete, onPage }: { transactions: Transaction[]; balance: number; incomeThisMonth: number; expensesThisMonth: number; currency: string; spending: ApiSpendingCategory[]; onAdd: (kind?: Kind) => void; onEdit: (item: Transaction) => void; onDelete: (item: Transaction) => void; onPage: (page: Page) => void }) {
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Доброе утро" : hour < 18 ? "Добрый день" : "Добрый вечер";
+  const totalSpending = spending.reduce((sum, item) => sum + Number(item.amount), 0);
+  const chartData = spending.map((item, index) => ({ ...item, value: Number(item.amount), color: categoryColors[index % categoryColors.length] }));
   return <>
-    <PageHeading eyebrow="ВОСКРЕСЕНЬЕ, 14 ДЕКАБРЯ" title="Добрый вечер 👋" description="Вот что происходит с вашими финансами." action={<button className="button-primary" onClick={() => onAdd("expense")}><Plus size={17} /> Новая операция</button>} />
+    <PageHeading eyebrow={new Date().toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" }).toUpperCase()} title={greeting} description="Актуальная картина ваших финансов." action={<button className="button-primary" onClick={() => onAdd("expense")}><Plus size={17} /> Новая операция</button>} />
     <section className="summary-grid">
-      <div className="balance-card"><div className="card-topline"><span>Общий баланс</span><span className="balance-chip"><span /> Все счета</span></div><div className="balance-value">{money(balance)}</div><div className="balance-caption"><span className="positive"><TrendingUp size={14} /> +8,2%</span><span>по сравнению с прошлым месяцем</span></div><div className="balance-chart"><svg viewBox="0 0 420 75" preserveAspectRatio="none"><path d="M0 58 C28 53 36 61 60 45 S92 50 115 38 S150 50 175 31 S205 38 230 25 S260 33 286 20 S320 29 346 13 S390 18 420 4" /><path className="chart-fill" d="M0 58 C28 53 36 61 60 45 S92 50 115 38 S150 50 175 31 S205 38 230 25 S260 33 286 20 S320 29 346 13 S390 18 420 4 L420 75 L0 75 Z" /></svg></div><div className="balance-footer"><span>01 ДЕК</span><span>07 ДЕК</span><span>14 ДЕК</span></div></div>
-      <div className="metric-card"><div className="metric-icon income-icon"><ArrowDownLeft size={18} /></div><span className="metric-label">Доходы за месяц</span><strong>{money(incomeThisMonth)}</strong><span className="metric-trend positive"><TrendingUp size={13} /> +12,4% <span className="muted">к прошлому месяцу</span></span><div className="mini-bars income-bars"><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /></div></div>
-      <div className="metric-card"><div className="metric-icon expense-icon"><ArrowUpRight size={18} /></div><span className="metric-label">Расходы за месяц</span><strong>{money(expensesThisMonth)}</strong><span className="metric-trend negative"><TrendingDown size={13} /> −4,8% <span className="muted">к прошлому месяцу</span></span><div className="mini-bars expense-bars"><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /></div></div>
+      <div className="balance-card"><div className="card-topline"><span>Баланс счёта</span><span className="balance-chip"><span /> Основной счёт</span></div><div className="balance-value">{money(balance, currency)}</div><div className="balance-caption"><span>Текущий доступный остаток</span></div></div>
+      <div className="metric-card"><div className="metric-icon income-icon"><ArrowDownLeft size={18} /></div><span className="metric-label">Доходы за месяц</span><strong>{money(incomeThisMonth, currency)}</strong><span className="metric-trend positive">По данным операций</span></div>
+      <div className="metric-card"><div className="metric-icon expense-icon"><ArrowUpRight size={18} /></div><span className="metric-label">Расходы за месяц</span><strong>{money(expensesThisMonth, currency)}</strong><span className="metric-trend negative">По данным операций</span></div>
     </section>
     <section className="dashboard-grid">
-      <div className="panel trend-panel"><div className="panel-heading"><div><h3>Денежный поток</h3><p>Доходы и расходы за последние 6 месяцев</p></div><button className="select-button">Последние 6 мес. <ChevronDown size={14} /></button></div><div className="chart-legend"><span><i className="legend-income" /> Доходы</span><span><i className="legend-expense" /> Расходы</span></div><div className="line-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={trend} margin={{ top: 8, right: 4, left: -22, bottom: 0 }}><defs><linearGradient id="incomeGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#b9e769" stopOpacity={0.2} /><stop offset="100%" stopColor="#b9e769" stopOpacity={0} /></linearGradient><linearGradient id="expenseGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#83a8f4" stopOpacity={0.16} /><stop offset="100%" stopColor="#83a8f4" stopOpacity={0} /></linearGradient></defs><CartesianGrid stroke="#28312d" strokeDasharray="3 5" vertical={false} /><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "#829089", fontSize: 11 }} dy={10} /><YAxis axisLine={false} tickLine={false} tick={{ fill: "#829089", fontSize: 10 }} tickFormatter={(value: number) => `€${value / 1000}k`} /><Tooltip contentStyle={{ background: "#1c2520", border: "1px solid #35443a", borderRadius: 12, color: "#edf4ef" }} /><Area type="monotone" dataKey="income" name="Доходы" stroke="#b9e769" strokeWidth={2.5} fill="url(#incomeGradient)" /><Area type="monotone" dataKey="expenses" name="Расходы" stroke="#83a8f4" strokeWidth={2.5} fill="url(#expenseGradient)" /></AreaChart></ResponsiveContainer></div></div>
-      <div className="panel spending-panel"><div className="panel-heading"><div><h3>Структура расходов</h3><p>Распределение по категориям</p></div><button className="icon-button" aria-label="Дополнительно"><Ellipsis size={19} /></button></div><div className="donut-wrap"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={spending} dataKey="value" nameKey="name" innerRadius={66} outerRadius={88} paddingAngle={4} stroke="none">{spending.map((item) => <Cell key={item.name} fill={item.color} />)}</Pie><Tooltip contentStyle={{ background: "#1c2520", border: "1px solid #35443a", borderRadius: 12, color: "#edf4ef" }} /></PieChart></ResponsiveContainer><div className="donut-center"><strong>€1 130</strong><span>всего</span></div></div><div className="category-legend">{spending.map((item) => <div key={item.name}><span><i style={{ background: item.color }} />{item.name}</span><strong>{money(item.value)}</strong></div>)}</div></div>
+      <div className="panel trend-panel"><div className="panel-heading"><div><h3>Денежный поток</h3><p>История доходов и расходов</p></div></div><div className="empty-state">График появится, когда будет доступна история за несколько периодов.</div></div>
+      <div className="panel spending-panel"><div className="panel-heading"><div><h3>Структура расходов</h3><p>Распределение по категориям за текущий месяц</p></div></div>
+        {chartData.length ? <>
+          <div className="donut-wrap"><ResponsiveContainer width="100%" height="100%"><PieChart margin={{ top: 10, right: 12, bottom: 10, left: 12 }}><Pie data={chartData} dataKey="value" nameKey="category" cx="50%" cy="50%" innerRadius="54%" outerRadius="72%" paddingAngle={2} stroke="none">{chartData.map((item) => <Cell key={item.category} fill={item.color} />)}</Pie><Tooltip formatter={(value) => money(Number(value), currency)} contentStyle={{ background: "#1c2520", border: "1px solid #35443a", borderRadius: 12, color: "#edf4ef" }} /></PieChart></ResponsiveContainer><div className="donut-center"><strong>{money(totalSpending, currency)}</strong><span>расходы</span></div></div>
+          <div className="category-legend">{chartData.map((item) => <div key={item.category}><span><i style={{ background: item.color }} />{item.category}</span><strong>{money(item.value, currency)}</strong></div>)}</div>
+        </> : <div className="empty-state">В этом месяце пока нет расходов для распределения по категориям.</div>}
+      </div>
     </section>
-    <section className="panel recent-panel"><div className="panel-heading"><div><h3>Последние операции</h3><p>Недавняя активность по всем счетам</p></div><button className="text-button" onClick={() => onPage("transactions")}>Все операции <span>→</span></button></div><TransactionRows items={transactions.slice(0, 4)} onEdit={onEdit} onDelete={onDelete} /></section>
+    <section className="panel recent-panel"><div className="panel-heading"><div><h3>Последние операции</h3><p>Недавняя активность по счетам</p></div><button className="text-button" onClick={() => onPage("transactions")}>Все операции <span>→</span></button></div><TransactionRows items={transactions.slice(0, 4)} onEdit={onEdit} onDelete={onDelete} />{transactions.length === 0 && <div className="empty-state">Операций пока нет. Добавьте первую операцию.</div>}</section>
   </>;
 }
 
 function TransactionRows({ items, onEdit, onDelete }: { items: Transaction[]; onEdit: (item: Transaction) => void; onDelete: (item: Transaction) => void }) {
-  return <div className="transaction-list">{items.map((item) => <div className="transaction-row" key={item.id}><div className="transaction-symbol">{item.icon}</div><div className="transaction-main"><strong>{item.title}</strong><span>{item.category} · {item.date}</span></div><div className="transaction-account">{item.account}</div><strong className={`transaction-amount ${item.kind === "income" ? "positive" : ""}`}>{item.kind === "income" ? "+" : "−"}{money(item.amount)}</strong><div className="transaction-actions"><button type="button" className="row-action" aria-label="Редактировать операцию" title="Редактировать" onClick={() => onEdit(item)}><Pencil size={14} /></button><button type="button" className="row-action danger-action" aria-label="Удалить операцию" title="Удалить" onClick={() => onDelete(item)}><Trash2 size={14} /></button></div></div>)}</div>;
+  return <div className="transaction-list">{items.map((item) => <div className="transaction-row" key={item.id}><div className="transaction-symbol">{item.icon}</div><div className="transaction-main"><strong>{item.title}</strong><span>{item.category} · {item.date}</span></div><div className="transaction-account">{item.account}</div><strong className={`transaction-amount ${item.kind === "income" ? "positive" : ""}`}>{item.kind === "income" ? "+" : "−"}{money(item.amount, item.currency)}</strong><div className="transaction-actions"><button type="button" className="row-action" aria-label="Редактировать операцию" title="Редактировать" onClick={() => onEdit(item)}><Pencil size={14} /></button><button type="button" className="row-action danger-action" aria-label="Удалить операцию" title="Удалить" onClick={() => onDelete(item)}><Trash2 size={14} /></button></div></div>)}</div>;
 }
 
 function Transactions({ items, query, onQuery, onAdd, onEdit, onDelete, accounts, onApplyFilters }: { items: Transaction[]; query: string; onQuery: (value: string) => void; onAdd: (kind?: Kind) => void; onEdit: (item: Transaction) => void; onDelete: (item: Transaction) => void; accounts: ApiAccount[]; onApplyFilters: (filters: TransactionFilters) => void }) {
@@ -413,12 +415,16 @@ function Accounts({ accounts, summaries }: { accounts: ApiAccount[]; summaries: 
 }
 
 function Budgets() {
-  const budgets = [{ name: "Продукты", spent: 420, limit: 600, color: "#b9e769", icon: "🛒" }, { name: "Кафе и рестораны", spent: 185, limit: 250, color: "#d7a7f5", icon: "☕" }, { name: "Транспорт", spent: 120, limit: 200, color: "#83a8f4", icon: "🚆" }, { name: "Развлечения", spent: 90, limit: 150, color: "#f4bd75", icon: "🎬" }];
-  return <><PageHeading eyebrow="ПЛАНИРОВАНИЕ" title="Бюджеты" description="Следите за лимитами и управляйте расходами." action={<button className="button-primary"><Plus size={17} /> Новый бюджет</button>} /><div className="budget-summary"><div><span>Общий лимит</span><strong>€1 200,00</strong></div><div><span>Потрачено</span><strong>€815,00</strong></div><div><span>Осталось</span><strong className="positive">€385,00</strong></div></div><div className="budget-list">{budgets.map((item) => <div className="panel budget-card" key={item.name}><div className="budget-card-top"><div className="budget-name"><span>{item.icon}</span><div><strong>{item.name}</strong><small>Месячный бюджет</small></div></div><button className="icon-button"><Ellipsis size={18} /></button></div><div className="budget-numbers"><strong>{money(item.spent)}</strong><span>из {money(item.limit)}</span><b>{Math.round(item.spent / item.limit * 100)}%</b></div><div className="progress-track"><i style={{ width: `${item.spent / item.limit * 100}%`, background: item.color }} /></div></div>)}</div></>;
+  return <><PageHeading eyebrow="ПЛАНИРОВАНИЕ" title="Бюджеты" description="Здесь будут ваши реальные лимиты расходов." /><div className="panel empty-state">Бюджеты ещё не настроены. Демо-лимиты не отображаются, чтобы не смешивать примеры с вашими финансами.</div></>;
 }
 
-function Analytics() {
-  return <><PageHeading eyebrow="ФИНАНСОВАЯ КАРТИНА" title="Аналитика" description="Изучайте привычки и динамику ваших финансов." action={<button className="button-secondary"><CalendarDays size={16} /> Этот месяц <ChevronDown size={14} /></button>} /><div className="analytics-kpis"><div className="panel"><span>Доходы</span><strong className="positive">€4 282,50</strong><small>+12,4% к ноябрю</small></div><div className="panel"><span>Расходы</span><strong>€2 164,59</strong><small>−4,8% к ноябрю</small></div><div className="panel"><span>Сбережения</span><strong>€2 117,91</strong><small>49,4% доходов</small></div></div><div className="panel analytics-chart-panel"><div className="panel-heading"><div><h3>Динамика финансов</h3><p>Сравнение доходов и расходов</p></div></div><div className="line-chart large-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={trend}><CartesianGrid stroke="#28312d" strokeDasharray="3 5" vertical={false} /><XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "#829089", fontSize: 12 }} /><YAxis axisLine={false} tickLine={false} tick={{ fill: "#829089", fontSize: 11 }} /><Tooltip contentStyle={{ background: "#1c2520", border: "1px solid #35443a", borderRadius: 12, color: "#edf4ef" }} /><Area dataKey="income" name="Доходы" stroke="#b9e769" fill="#b9e769" fillOpacity={0.12} strokeWidth={2.5} /><Area dataKey="expenses" name="Расходы" stroke="#83a8f4" fill="#83a8f4" fillOpacity={0.1} strokeWidth={2.5} /></AreaChart></ResponsiveContainer></div></div></>;
+function Analytics({ summary, currency }: { summary: DashboardSummary | null; currency: string }) {
+  const account = summary?.accounts[0];
+  const income = Number(account?.income_this_month ?? 0);
+  const expenses = Number(account?.expenses_this_month ?? 0);
+  const savings = income - expenses;
+  const savingsRate = income > 0 ? (savings / income) * 100 : 0;
+  return <><PageHeading eyebrow="ФИНАНСОВАЯ КАРТИНА" title="Аналитика" description="Показатели рассчитаны по реальным операциям основного счёта." /><div className="analytics-kpis"><div className="panel"><span>Доходы за месяц</span><strong className="positive">{money(income, currency)}</strong></div><div className="panel"><span>Расходы за месяц</span><strong>{money(expenses, currency)}</strong></div><div className="panel"><span>Разница</span><strong className={savings >= 0 ? "positive" : ""}>{money(savings, currency)}</strong><small>{income > 0 ? `Доля доходов: ${savingsRate.toFixed(1)}%` : "Нет доходов за текущий месяц"}</small></div></div><div className="panel analytics-chart-panel"><div className="panel-heading"><div><h3>Динамика финансов</h3><p>Исторический график появится после накопления данных за несколько месяцев.</p></div></div><div className="empty-state">Пока недостаточно истории для достоверного графика.</div></div></>;
 }
 
 function SettingsPage() {
