@@ -136,7 +136,7 @@ def test_create_account_rejects_opening_balance_beyond_currency_precision() -> N
         app.dependency_overrides.clear()
 
     assert response.status_code == 422
-    assert "JPY supports at most 0 decimal places" in response.json()["detail"]
+    assert "JPY supports at most 0 decimal places" in str(response.json()["detail"])
 
 
 def test_creating_additional_account_preserves_display_currency() -> None:
