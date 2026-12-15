@@ -97,7 +97,7 @@ def goal(user, **kwargs):
 
 
 def account(user, **kwargs):
-    values = dict(id=uuid4(), user_id=user.id, currency="EUR", opening_balance=Decimal("100"))
+    values = dict(id=uuid4(), user_id=user.id, name="Основной", currency="EUR", opening_balance=Decimal("100"))
     values.update(kwargs)
     return SimpleNamespace(**values)
 
@@ -318,20 +318,27 @@ def test_liability_create_and_list(user):
     assert session.added[0].user_id == user.id
 
 
-def test_cash_flow_projects_recurring_payments(user):
+def test_cash_flow_projects_recurring_income_expenses_and_balance(user):
     acc = account(user)
-    payment = SimpleNamespace(
+    expense = SimpleNamespace(
         id=uuid4(), account_id=acc.id, amount=Decimal("100"), name="Аренда",
-        next_due_date=date.today(), frequency="monthly", interval=1,
+        kind="expense", next_due_date=date.today(), frequency="monthly", interval=1,
     )
-    session = Session(scalars=[[payment], [acc]])
+    income = SimpleNamespace(
+        id=uuid4(), account_id=acc.id, amount=Decimal("50"), name="Зарплата",
+        kind="income", next_due_date=date.today(), frequency="monthly", interval=1,
+    )
+    session = Session(scalars=[[expense, income], [acc]])
     setup(user, session)
     try:
         response = client.get("/api/v1/planning/cash-flow?days=30")
     finally:
         clear()
     assert response.status_code == 200
-    assert response.json()["events"][0]["name"] == "Аренда"
+    events = response.json()["events"]
+    assert [event["kind"] for event in events] == ["income", "expense"]
+    assert Decimal(events[0]["projected_balance_after"]) == Decimal("150")
+    assert Decimal(response.json()["balances"][0]["projected_balance"]) == Decimal("50")
 
 
 def test_anomalies_returns_statistical_signals(user):
