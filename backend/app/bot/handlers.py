@@ -167,7 +167,11 @@ async def _transaction_handler(message: Message, kind: str) -> None:
             await message.answer("Сначала создай счёт: /account RUB Основной счёт")
             return
 
-        await add_transaction(session, account, kind, amount, category, description)
+        try:
+            await add_transaction(session, account, kind, amount, category, description)
+        except ValueError as exc:
+            await message.answer(str(exc))
+            return
         display_currency = await get_user_display_currency(session, message.from_user.id)
         await session.commit()
         display_amount = await convert_amount_for_display(
