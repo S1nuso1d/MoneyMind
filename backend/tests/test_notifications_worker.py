@@ -85,7 +85,7 @@ def fixture_rows(days_before=0, timezone="UTC"):
     )
     due = datetime.now(ZoneInfo(timezone)).date() + timedelta(days=days_before)
     payment = SimpleNamespace(
-        id=uuid4(), next_due_date=due, name="Аренда", amount=Decimal("25000"),
+        id=uuid4(), next_due_date=due, name="Аренда", amount=Decimal("25000"), kind="expense",
     )
     account = SimpleNamespace(currency="EUR")
     return user, preferences, payment, account
