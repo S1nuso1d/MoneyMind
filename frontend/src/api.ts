@@ -1,5 +1,5 @@
 
-export type ApiBudget = { id:string; account_id:string|null; category:string; amount:string; currency:string; period:string; starts_on:string; is_active:boolean; spent:string; remaining:string; usage_percent:string };
+export type ApiBudget = { id:string; account_id:string|null; category:string; amount:string; currency:string; period:string; starts_on:string; current_period_start:string; current_period_end:string; is_active:boolean; spent:string; remaining:string; usage_percent:string };
 export type ApiGoal = { id:string; name:string; target_amount:string; current_amount:string; currency:string; due_date:string|null; is_completed:boolean; monthly_required:string|null };
 export type ApiGoalContribution = { id:string; amount:string; contributed_on:string; note:string|null };
 export type ApiLiability = { id:string; name:string; amount:string; currency:string; due_date:string|null; is_active:boolean };
