@@ -8,6 +8,16 @@ from app.bot import handlers
 
 
 class FakeSession:
+    def __init__(self) -> None:
+        self.committed = False
+        self.added = None
+
+    def add(self, instance: object) -> None:
+        self.added = instance
+
+    async def flush(self) -> None:
+        return None
+
     async def __aenter__(self) -> "FakeSession":
         return self
 
@@ -15,7 +25,7 @@ class FakeSession:
         return None
 
     async def commit(self) -> None:
-        return None
+        self.committed = True
 
     async def rollback(self) -> None:
         return None
