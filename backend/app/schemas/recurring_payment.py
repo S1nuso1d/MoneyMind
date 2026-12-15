@@ -40,7 +40,7 @@ class RecurringPaymentUpdate(BaseModel):
         if not self.model_fields_set:
             raise ValueError("At least one field must be provided.")
         required_fields = (
-            "account_id", "name", "amount", "frequency", "interval",
+            "account_id", "name", "amount", "kind", "frequency", "interval",
             "next_due_date", "timezone", "is_active",
         )
         for field in required_fields:
