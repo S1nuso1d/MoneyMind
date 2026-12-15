@@ -1,4 +1,5 @@
 from app.models.account import Account
+from app.models.exchange_rate import ExchangeRate
 from app.models.category import Category
 from app.models.planning import (
     Budget,
@@ -17,6 +18,7 @@ __all__ = [
     "Budget",
     "Category",
     "FinancialGoal",
+    "ExchangeRate",
     "GoalContribution",
     "Liability",
     "NotificationDelivery",
