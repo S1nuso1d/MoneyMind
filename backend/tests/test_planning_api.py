@@ -431,8 +431,6 @@ def test_delete_liability(user):
 
 
 def test_get_notification_preferences_creates_defaults(user):
-    from app.models import NotificationPreference
-
     session = Session()
     setup(user, session)
     try:
