@@ -103,6 +103,8 @@ async def test_dispatch_sends_and_records_due_payment_reminder(monkeypatch):
     assert sent == 1
     assert bot.messages[0][0] == user.telegram_id
     assert "Аренда" in bot.messages[0][1]
+    assert "Баланс сейчас: 100000.00 EUR" in bot.messages[0][1]
+    assert "После события: 75000.00 EUR" in bot.messages[0][1]
     assert session.added[0].event_key == (
         f"payment-reminder:{payment.id}:{payment.next_due_date.isoformat()}"
     )
