@@ -62,7 +62,15 @@ def period_end(start: date, period: str) -> date:
     return add_months(start, 1) - timedelta(days=1)
 
 
-def first_due_on_or_after(due: date, today: date, frequency: str, interval: int) -> date:
+def first_due_on_or_after(
+    due: date,
+    today: date,
+    frequency: str,
+    interval: int,
+    *,
+    anchor_day: int | None = None,
+    anchor_month: int | None = None,
+) -> date:
     """Skip elapsed recurring occurrences without truncating long-running schedules."""
     if due >= today:
         return due
@@ -74,7 +82,10 @@ def first_due_on_or_after(due: date, today: date, frequency: str, interval: int)
     from app.api.routes.recurring_payments import advance_due_date
 
     while due < today:
-        due = advance_due_date(due, frequency, interval)
+        due = advance_due_date(
+            due, frequency, interval,
+            anchor_day=anchor_day, anchor_month=anchor_month,
+        )
     return due
 
 
@@ -474,7 +485,12 @@ async def cash_flow(
         from app.api.routes.recurring_payments import advance_due_date
 
         due = first_due_on_or_after(
-            payment.next_due_date, today, payment.frequency, payment.interval
+            payment.next_due_date,
+            today,
+            payment.frequency,
+            payment.interval,
+            anchor_day=payment.anchor_day,
+            anchor_month=payment.anchor_month,
         )
         while due <= end:
             account = accounts[payment.account_id]
@@ -490,7 +506,10 @@ async def cash_flow(
                     "source": "recurring",
                 }
             )
-            due = advance_due_date(due, payment.frequency, payment.interval)
+            due = advance_due_date(
+                due, payment.frequency, payment.interval,
+                anchor_day=payment.anchor_day, anchor_month=payment.anchor_month,
+            )
 
     events.sort(key=lambda event: (event["date"], event["kind"] != "income"))
     projected_balances = dict(current_balances)
