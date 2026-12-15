@@ -37,6 +37,8 @@ class BudgetRead(BaseModel):
     currency: str
     period: str
     starts_on: date
+    current_period_start: date
+    current_period_end: date
     is_active: bool
     spent: Decimal = Decimal("0")
     remaining: Decimal = Decimal("0")
