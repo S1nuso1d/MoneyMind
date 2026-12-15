@@ -162,17 +162,29 @@ async def recurring_forecast(
             raise HTTPException(status_code=422, detail="Unknown timezone.") from exc
         horizon = local_today + timedelta(days=days)
         due = payment.next_due_date
-        occurrences = 0
-        while due <= horizon and occurrences < 366:
+        if due < local_today:
+            # The stored date is the single next unpaid occurrence. Do not
+            # invent a backlog of missed occurrences that were never recorded.
             items.append(ForecastItem(
                 recurring_payment_id=payment.id, name=payment.name, kind=payment.kind,
                 amount=payment.amount, currency=account.currency, due_date=due,
-                overdue=due < local_today,
+                overdue=True,
             ))
             if payment.kind == "expense":
                 totals[account.currency] = totals.get(account.currency, 0) + payment.amount
             due = advance_due_date(due, payment.frequency, payment.interval)
-            occurrences += 1
+            while due < local_today:
+                due = advance_due_date(due, payment.frequency, payment.interval)
+
+        while due <= horizon:
+            items.append(ForecastItem(
+                recurring_payment_id=payment.id, name=payment.name, kind=payment.kind,
+                amount=payment.amount, currency=account.currency, due_date=due,
+                overdue=False,
+            ))
+            if payment.kind == "expense":
+                totals[account.currency] = totals.get(account.currency, 0) + payment.amount
+            due = advance_due_date(due, payment.frequency, payment.interval)
     return RecurringForecastRead(
         days=days, items=items,
         totals=[
