@@ -46,3 +46,4 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+per-file-ignores = { "app/api/routes/planning.py" = ["E501"], "app/models/planning.py" = ["E501"] }
