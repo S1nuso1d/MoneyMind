@@ -4,13 +4,13 @@ type ParsedDecimal = { coefficient: bigint; scale: number };
 
 function parseDecimal(value: DecimalValue): ParsedDecimal {
   const raw = String(value).trim();
-  if (!/^[+-]?\\d+(?:\\.\\d+)?$/.test(raw)) {
+  if (!/^[+-]?\d+(?:\\.\d+)?$/.test(raw)) {
     throw new Error(`Invalid decimal value: ${raw}`);
   }
   const negative = raw.startsWith("-");
   const unsigned = raw.replace(/^[+-]/, "");
   const [whole, fraction = ""] = unsigned.split(".");
-  const digits = `${whole}${fraction}`.replace(/^0+(?=\\d)/, "");
+  const digits = `${whole}${fraction}`.replace(/^0+(?=\d)/, "");
   const coefficient = BigInt(digits || "0") * (negative ? -1n : 1n);
   return normalize({ coefficient, scale: fraction.length });
 }
@@ -76,7 +76,7 @@ export function decimalDivide(
   const remainder = numerator % denominator;
   const rounded = (remainder < 0n ? -remainder : remainder) * 2n >=
     (denominator < 0n ? -denominator : denominator)
-    ? quotient + (numerator < 0n !== denominator < 0n ? -1n : 1n)
+    ? quotient + ((numerator < 0n) !== (denominator < 0n) ? -1n : 1n)
     : quotient;
   return formatDecimal({ coefficient: rounded, scale: outputScale });
 }
