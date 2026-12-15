@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.currency import get_conversion_rate
-from app.core.currency_codes import quantize_currency_amount
+from app.core.currency_codes import normalize_currency_code, quantize_currency_amount
 from app.models import Account, Transaction, User
 
 
@@ -32,6 +32,7 @@ async def create_user_account(
     currency: str,
 ) -> Account:
     """Create the first account for a Telegram user."""
+    currency = normalize_currency_code(currency)
     user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
     if user is None:
         raise LookupError("User is not registered. Send /start first.")
