@@ -71,6 +71,31 @@ def test_complete_onboarding_persists_timestamp() -> None:
     assert session.refreshed is user
 
 
+def test_completing_onboarding_twice_preserves_original_timestamp() -> None:
+    completed_at = datetime(2026, 12, 14, tzinfo=UTC)
+    user = SimpleNamespace(
+        id=uuid4(),
+        telegram_id=12345,
+        onboarding_completed_at=completed_at,
+    )
+    session = FakeSession()
+    apply_overrides(user, session)
+
+    try:
+        response = client.patch(
+            "/api/v1/onboarding/status",
+            json={"completed": True},
+        )
+    finally:
+        clear_overrides()
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "completed": True,
+        "completed_at": completed_at.isoformat().replace("+00:00", "Z"),
+    }
+
+
 def test_reset_onboarding_allows_replaying_the_tour() -> None:
     completed_at = datetime(2026, 12, 14, tzinfo=UTC)
     user = SimpleNamespace(
