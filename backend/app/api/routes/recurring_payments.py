@@ -193,7 +193,10 @@ async def recurring_forecast(
                 anchor_day=payment.anchor_day, anchor_month=payment.anchor_month,
             )
             while due < local_today:
-                due = advance_due_date(due, payment.frequency, payment.interval)
+                due = advance_due_date(
+                    due, payment.frequency, payment.interval,
+                    anchor_day=payment.anchor_day, anchor_month=payment.anchor_month,
+                )
 
         while due <= horizon:
             items.append(ForecastItem(
@@ -203,7 +206,10 @@ async def recurring_forecast(
             ))
             if payment.kind == "expense":
                 totals[account.currency] = totals.get(account.currency, 0) + payment.amount
-            due = advance_due_date(due, payment.frequency, payment.interval)
+            due = advance_due_date(
+                due, payment.frequency, payment.interval,
+                anchor_day=payment.anchor_day, anchor_month=payment.anchor_month,
+            )
     return RecurringForecastRead(
         days=days, items=items,
         totals=[
