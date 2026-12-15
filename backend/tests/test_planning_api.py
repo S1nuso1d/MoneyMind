@@ -97,7 +97,13 @@ def goal(user, **kwargs):
 
 
 def account(user, **kwargs):
-    values = dict(id=uuid4(), user_id=user.id, name="Основной", currency="EUR", opening_balance=Decimal("100"))
+    values = dict(
+        id=uuid4(),
+        user_id=user.id,
+        name="Основной",
+        currency="EUR",
+        opening_balance=Decimal("100"),
+    )
     values.update(kwargs)
     return SimpleNamespace(**values)
 
