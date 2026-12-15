@@ -135,6 +135,25 @@ def test_local_day_start_utc_respects_timezone_and_daylight_saving():
     assert summer.isoformat() == "2026-07-14T22:00:00+00:00"
 
 
+def test_monthly_goal_contribution_uses_calendar_month_boundaries():
+    from app.api.routes.planning import monthly_required_contribution
+
+    target = Decimal("1000")
+    current = Decimal("250")
+    assert monthly_required_contribution(
+        target, current, date(2027, 1, 15), date(2026, 12, 15)
+    ) == Decimal("750.00")
+    assert monthly_required_contribution(
+        target, current, date(2027, 2, 16), date(2026, 12, 15)
+    ) == Decimal("250.00")
+    assert monthly_required_contribution(
+        target, current, date(2026, 12, 15), date(2026, 12, 15)
+    ) is None
+    assert monthly_required_contribution(
+        target, target, date(2027, 12, 15), date(2026, 12, 15)
+    ) is None
+
+
 def test_period_end_handles_weekly_monthly_and_leap_year():
     from app.api.routes.planning import period_end
 
