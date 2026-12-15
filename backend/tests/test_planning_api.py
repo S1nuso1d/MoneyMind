@@ -225,7 +225,7 @@ def test_list_goals_and_contribution_history(user):
     contribution = SimpleNamespace(
         id=uuid4(), amount=Decimal("100"), contributed_on=date(2026, 12, 10), note="Первый взнос"
     )
-    session = Session(scalars=[[item], [contribution]], scalar=[Decimal("100")])
+    session = Session(scalars=[[item], [contribution]], scalar=[Decimal("100"), item])
     setup(user, session)
     try:
         listed = client.get("/api/v1/planning/goals")
@@ -316,8 +316,6 @@ def test_liability_create_and_list(user):
 
 
 def test_cash_flow_projects_recurring_payments(user):
-    from app.api.routes.planning import cash_flow
-
     acc = account(user)
     payment = SimpleNamespace(
         id=uuid4(), account_id=acc.id, amount=Decimal("100"), name="Аренда",
