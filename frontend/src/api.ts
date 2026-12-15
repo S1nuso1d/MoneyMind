@@ -4,7 +4,12 @@ export type ApiGoal = { id:string; name:string; target_amount:string; current_am
 export type ApiGoalContribution = { id:string; amount:string; contributed_on:string; note:string|null };
 export type ApiLiability = { id:string; name:string; amount:string; currency:string; due_date:string|null; is_active:boolean };
 export type ApiNetWorth = { by_currency:{currency:string;assets:string;liabilities:string;net_worth:string}[]; note:string };
-export type ApiCashFlow = { from:string;to:string;events:{date:string;kind:string;name:string;amount:string;currency:string;source:string}[];note:string };
+export type ApiCashFlow = {
+  from:string; to:string;
+  events:{date:string;kind:"income"|"expense";name:string;amount:string;currency:string;account_id:string;account_name:string;projected_balance_after:string;source:string}[];
+  balances:{account_id:string;account_name:string;currency:string;current_balance:string;projected_balance:string}[];
+  note:string;
+};
 export type ApiAnomalies = { period_days:number;baseline_days:number;alerts:{category:string;currency:string;recent_7_days:string;baseline_weekly:string;increase_percent:string}[];note:string };
 export type ApiNotificationPreferences = { enabled:boolean;payment_reminders:boolean;budget_warnings:boolean;anomaly_alerts:boolean;days_before_payment:number;timezone:string };
 
