@@ -192,6 +192,32 @@ def test_create_budget_validates_owned_account_and_currency(user):
     assert session.committed
 
 
+def test_create_budget_rejects_amount_beyond_currency_precision(user):
+    setup(user, Session())
+    try:
+        response = client.post("/api/v1/planning/budgets", json={
+            "category": "Travel", "amount": "100.50", "currency": "JPY",
+            "period": "monthly", "starts_on": "2026-12-01",
+        })
+    finally:
+        clear()
+    assert response.status_code == 422
+
+
+def test_update_budget_rejects_amount_beyond_currency_precision(user):
+    item = budget(user, currency="JPY", amount=Decimal("100"))
+    session = Session(scalar=[item])
+    setup(user, session)
+    try:
+        response = client.patch(
+            f"/api/v1/planning/budgets/{item.id}", json={"amount": "100.50"}
+        )
+    finally:
+        clear()
+    assert response.status_code == 422
+    assert session.committed is False
+
+
 def test_create_budget_rejects_foreign_account(user):
     setup(user, Session())
     try:
@@ -263,6 +289,31 @@ def test_goal_creation_and_progress(user):
     assert response.status_code == 201
     assert response.json()["current_amount"] == "0"
     assert session.added[0].user_id == user.id
+
+
+def test_goal_creation_rejects_amount_beyond_currency_precision(user):
+    setup(user, Session())
+    try:
+        response = client.post("/api/v1/planning/goals", json={
+            "name": "JPY reserve", "target_amount": "100.50", "currency": "JPY",
+        })
+    finally:
+        clear()
+    assert response.status_code == 422
+
+
+def test_goal_contribution_rejects_amount_beyond_currency_precision(user):
+    item = goal(user, currency="JPY", target_amount=Decimal("1000"))
+    session = Session(scalar=[item, Decimal("0")])
+    setup(user, session)
+    try:
+        response = client.post(f"/api/v1/planning/goals/{item.id}/contributions", json={
+            "amount": "10.50", "contributed_on": "2026-12-15",
+        })
+    finally:
+        clear()
+    assert response.status_code == 422
+    assert session.committed is False
 
 
 def test_list_goals_and_contribution_history(user):
@@ -358,6 +409,34 @@ def test_liability_create_and_list(user):
         clear()
     assert created.status_code == 201
     assert session.added[0].user_id == user.id
+
+
+def test_liability_create_rejects_amount_beyond_currency_precision(user):
+    setup(user, Session())
+    try:
+        response = client.post("/api/v1/planning/liabilities", json={
+            "name": "JPY debt", "amount": "100.50", "currency": "JPY",
+        })
+    finally:
+        clear()
+    assert response.status_code == 422
+
+
+def test_liability_update_rejects_amount_beyond_currency_precision(user):
+    liability = SimpleNamespace(
+        id=uuid4(), user_id=user.id, name="JPY debt", amount=Decimal("100"),
+        currency="JPY", due_date=None, is_active=True,
+    )
+    session = Session(scalar=[liability])
+    setup(user, session)
+    try:
+        response = client.patch(
+            f"/api/v1/planning/liabilities/{liability.id}", json={"amount": "100.50"}
+        )
+    finally:
+        clear()
+    assert response.status_code == 422
+    assert session.committed is False
 
 
 def test_cash_flow_projects_recurring_income_expenses_and_balance(user):
