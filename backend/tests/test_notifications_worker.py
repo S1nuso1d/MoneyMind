@@ -113,7 +113,8 @@ async def test_dispatch_skips_already_delivered_reminder(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_dispatch_skips_invalid_user_timezone(monkeypatch):
-    user, preferences, _, _ = fixture_rows(timezone="Mars/Olympus")
+    user, preferences, _, _ = fixture_rows()
+    preferences.timezone = "Mars/Olympus"
     session = FakeSession([[(user, preferences)]])
     monkeypatch.setattr(notifications, "AsyncSessionFactory", lambda: SessionContext(session))
     bot = FakeBot()
