@@ -352,6 +352,9 @@ def test_cash_flow_projects_recurring_income_expenses_and_balance(user):
     assert [event["kind"] for event in events] == ["income", "expense"]
     assert Decimal(events[0]["projected_balance_after"]) == Decimal("150")
     assert Decimal(response.json()["balances"][0]["projected_balance"]) == Decimal("50")
+    assert Decimal(
+        response.json()["month_end_balances"][0]["projected_balance"]
+    ) == Decimal("50")
 
 
 def test_anomalies_returns_statistical_signals(user):
