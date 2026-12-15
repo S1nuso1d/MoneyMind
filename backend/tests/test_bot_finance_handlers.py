@@ -82,6 +82,15 @@ async def test_account_handler_reports_account_creation_error(
     assert "Already exists" in msg.answer.await_args.args[0]
 
 
+@pytest.mark.asyncio
+async def test_account_handler_rejects_unknown_iso_currency() -> None:
+    msg = message("/account ZZZ Main")
+
+    await handlers.account_handler(msg)
+
+    assert "ISO 4217" in msg.answer.await_args.args[0]
+
+
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
