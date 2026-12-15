@@ -99,8 +99,8 @@ def payment(account_id, *, due=None, active=True, frequency="monthly", interval=
     )
 
 
-def account(account_id=None):
-    return SimpleNamespace(id=account_id or uuid4(), name="Основной", currency="RUB")
+def account(account_id=None, currency="RUB"):
+    return SimpleNamespace(id=account_id or uuid4(), name="Основной", currency=currency)
 
 
 def test_advance_due_date_handles_weekly_monthly_and_yearly():
@@ -164,6 +164,22 @@ def test_create_recurring_payment_for_owned_account(user):
     assert session.committed is True
 
 
+def test_create_recurring_payment_rejects_amount_beyond_currency_precision(user):
+    acc = account(currency="JPY")
+    session = FakeSession(scalar_values=[acc])
+    setup_overrides(user, session)
+    try:
+        response = client.post("/api/v1/recurring-payments", json={
+            "account_id": str(acc.id), "name": "Rent", "amount": "100.50",
+            "frequency": "monthly", "next_due_date": "2026-12-20",
+        })
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 422
+    assert "JPY supports at most 0 decimal places" in response.json()["detail"]
+    assert session.committed is False
+
+
 def test_create_recurring_payment_rejects_unowned_account(user):
     session = FakeSession()
     setup_overrides(user, session)
@@ -210,6 +226,23 @@ def test_update_recurring_payment_changes_fields(user):
     assert item.next_due_date == date(2027, 1, 31)
     assert item.anchor_day == 31
     assert item.anchor_month == 1
+
+
+def test_update_recurring_payment_rejects_amount_beyond_currency_precision(user):
+    acc = account(currency="JPY")
+    item = payment(acc.id)
+    item.amount = Decimal("100")
+    session = FakeSession(execute_values=[[(item, acc)]])
+    setup_overrides(user, session)
+    try:
+        response = client.patch(
+            f"/api/v1/recurring-payments/{item.id}", json={"amount": "100.50"}
+        )
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 422
+    assert "JPY supports at most 0 decimal places" in response.json()["detail"]
+    assert session.committed is False
 
 
 def test_update_recurring_payment_can_change_account(user):
