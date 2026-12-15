@@ -92,7 +92,7 @@ async def test_add_transaction_rejects_invalid_amount(amount: Decimal) -> None:
 @pytest.mark.asyncio
 async def test_add_transaction_persists_valid_transaction() -> None:
     session = SimpleNamespace(add=AsyncMock(), flush=AsyncMock())
-    account = SimpleNamespace(id=uuid4())
+    account = SimpleNamespace(id=uuid4(), currency="EUR")
 
     transaction = await add_transaction(
         session,
