@@ -340,7 +340,7 @@ function App() {
 
 function InitialSetup({ onCreate }: { onCreate: (name: string, currency: string, openingBalance: string) => Promise<void> }) {
   const [name, setName] = useState("");
-  const [currency, setCurrency] = useState("RUB");
+  const [currency, setCurrency] = useState("");
   const [openingBalance, setOpeningBalance] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -369,7 +369,8 @@ function InitialSetup({ onCreate }: { onCreate: (name: string, currency: string,
       <label className="field-label" htmlFor="setup-account-name">Название счёта</label>
       <input id="setup-account-name" className="text-input" placeholder="Например, Основной счёт" value={name} onChange={(event) => setName(event.target.value)} maxLength={100} required />
       <label className="field-label" htmlFor="setup-currency">Основная валюта</label>
-      <select id="setup-currency" className="text-input" value={currency} onChange={(event) => setCurrency(event.target.value)}>
+      <select id="setup-currency" className="text-input" value={currency} onChange={(event) => setCurrency(event.target.value)} required>
+        <option value="" disabled>Выберите валюту</option>
         <option value="RUB">Российский рубль (₽)</option>
         <option value="USD">Доллар США ($)</option>
         <option value="EUR">Евро (€)</option>
@@ -377,8 +378,8 @@ function InitialSetup({ onCreate }: { onCreate: (name: string, currency: string,
       <label className="field-label" htmlFor="setup-opening-balance">Начальный баланс</label>
       <input id="setup-opening-balance" className="text-input" type="number" min="0" step="0.0001" placeholder="0.00" value={openingBalance} onChange={(event) => setOpeningBalance(event.target.value)} required />
       {error && <p className="setup-error">{error}</p>}
-      <button className="button-primary setup-submit" type="submit" disabled={saving || !name.trim()}>{saving ? "Создаём счёт…" : "Создать счёт и продолжить"} <ArrowUpRight size={16} /></button>
-      <span className="setup-footnote">По умолчанию выбраны рубли. Валюту и баланс можно будет учитывать отдельно для каждого счёта.</span>
+      <button className="button-primary setup-submit" type="submit" disabled={saving || !name.trim() || !currency}>{saving ? "Создаём счёт…" : "Создать счёт и продолжить"} <ArrowUpRight size={16} /></button>
+      <span className="setup-footnote">Никакие суммы не будут добавлены автоматически. Вы сами укажете начальный баланс счёта.</span>
     </form>
   </section>;
 }
