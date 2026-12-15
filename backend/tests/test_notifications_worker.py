@@ -18,20 +18,26 @@ class Result:
     def all(self):
         return self.rows
 
+    def scalars(self):
+        return self
+
 
 class FakeSession:
     def __init__(self, result_rows, *, delivered=None, commit_error=None):
         self.result_rows = list(result_rows)
         self.delivered = delivered
+        self.scalar_values = []
         self.commit_error = commit_error
         self.added = []
         self.committed = False
         self.rolled_back = False
 
     async def execute(self, statement):
-        return Result(self.result_rows.pop(0))
+        return Result(self.result_rows.pop(0) if self.result_rows else [])
 
     async def scalar(self, statement):
+        if self.scalar_values:
+            return self.scalar_values.pop(0)
         return self.delivered
 
     def add(self, instance):
@@ -71,7 +77,10 @@ class FakeBot:
 def fixture_rows(days_before=0, timezone="UTC"):
     user = SimpleNamespace(id=uuid4(), telegram_id=123456)
     preferences = SimpleNamespace(
-        timezone=timezone, days_before_payment=days_before,
+        timezone=timezone,
+        days_before_payment=days_before,
+        payment_reminders=True,
+        budget_warnings=False,
     )
     due = datetime.now(ZoneInfo(timezone)).date() + timedelta(days=days_before)
     payment = SimpleNamespace(
@@ -169,3 +178,27 @@ async def test_notification_loop_propagates_cancellation(monkeypatch):
 
 async def _return_zero(_bot):
     return 0
+
+
+@pytest.mark.asyncio
+async def test_dispatch_sends_budget_warning_when_payment_reminders_are_disabled(monkeypatch):
+    from datetime import date
+
+    user, preferences, _, _ = fixture_rows()
+    preferences.payment_reminders = False
+    preferences.budget_warnings = True
+    budget = SimpleNamespace(
+        id=uuid4(), user_id=user.id, account_id=None, category="Продукты",
+        amount=Decimal("500"), currency="EUR", period="monthly",
+        starts_on=date.today().replace(day=1), is_active=True,
+    )
+    session = FakeSession([[(user, preferences)], [budget]])
+    session.scalar_values = [Decimal("450"), None]
+    monkeypatch.setattr(notifications, "AsyncSessionFactory", lambda: SessionContext(session))
+    bot = FakeBot()
+
+    sent = await notifications.dispatch_due_payment_reminders(bot)
+
+    assert sent == 1
+    assert "Бюджет почти исчерпан" in bot.messages[0][1]
+    assert session.added[0].event_key.startswith("budget-warning:")
