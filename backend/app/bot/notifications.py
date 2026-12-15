@@ -180,7 +180,11 @@ async def dispatch_due_payment_reminders(bot: Bot) -> int:
                 ).scalars().all()
                 for budget in budgets:
                     current = await budget_read(
-                        budget, user, session, as_of=local_today
+                        budget,
+                        user,
+                        session,
+                        as_of=local_today,
+                        timezone_name=preferences.timezone,
                     )
                     if current.usage_percent < 80:
                         continue
