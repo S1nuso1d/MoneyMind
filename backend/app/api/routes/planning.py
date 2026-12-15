@@ -349,31 +349,87 @@ async def cash_flow(user: CurrentUser, session: DatabaseSession, days: Annotated
             "note": "Forecast includes scheduled recurring payments only; unconfirmed income is not assumed."}
 
 
-@router.get("/anomalies")
-async def spending_anomalies(user: CurrentUser, session: DatabaseSession):
-    today = date.today()
+async def collect_spending_anomalies(
+    user: User, session: AsyncSession, today: date
+) -> list[dict[str, object]]:
     recent_start = today - timedelta(days=6)
     baseline_start = today - timedelta(days=34)
-    rows = (await session.execute(select(Transaction.category, Account.currency,
-        func.sum(Transaction.amount).filter(Transaction.occurred_at >= datetime.combine(recent_start, datetime.min.time(), tzinfo=UTC)).label("recent"),
-        func.sum(Transaction.amount).filter(Transaction.occurred_at >= datetime.combine(baseline_start, datetime.min.time(), tzinfo=UTC),
-                                             Transaction.occurred_at < datetime.combine(recent_start, datetime.min.time(), tzinfo=UTC)).label("baseline")
-    ).join(Account, Account.id == Transaction.account_id).where(
-        Account.user_id == user.id, Transaction.kind == "expense",
-        Transaction.occurred_at >= datetime.combine(
-            baseline_start, datetime.min.time(), tzinfo=UTC
+    recent_from = datetime.combine(recent_start, datetime.min.time(), tzinfo=UTC)
+    baseline_from = datetime.combine(baseline_start, datetime.min.time(), tzinfo=UTC)
+    recent_to = datetime.combine(today + timedelta(days=1), datetime.min.time(), tzinfo=UTC)
+    rows = (
+        await session.execute(
+            select(
+                Transaction.category,
+                Account.currency,
+                func.sum(Transaction.amount)
+                .filter(Transaction.occurred_at >= recent_from)
+                .label("recent"),
+                func.sum(Transaction.amount)
+                .filter(
+                    Transaction.occurred_at >= baseline_from,
+                    Transaction.occurred_at < recent_from,
+                )
+                .label("baseline"),
+                func.count(Transaction.id)
+                .filter(Transaction.occurred_at >= recent_from)
+                .label("recent_count"),
+                func.count(Transaction.id)
+                .filter(
+                    Transaction.occurred_at >= baseline_from,
+                    Transaction.occurred_at < recent_from,
+                )
+                .label("baseline_count"),
+            )
+            .join(Account, Account.id == Transaction.account_id)
+            .where(
+                Account.user_id == user.id,
+                Transaction.kind == "expense",
+                Transaction.occurred_at >= baseline_from,
+                Transaction.occurred_at < recent_to,
+            )
+            .group_by(Transaction.category, Account.currency)
         )
-    ).group_by(Transaction.category, Account.currency))).all()
-    alerts = []
-    for category, currency, recent, baseline in rows:
+    ).all()
+    alerts: list[dict[str, object]] = []
+    for category, currency, recent, baseline, recent_count, baseline_count in rows:
         recent_value = Decimal(recent or ZERO)
         baseline_week = Decimal(baseline or ZERO) / Decimal(4)
-        if baseline_week > ZERO and recent_value >= baseline_week * Decimal("1.4") and recent_value - baseline_week >= Decimal("500"):
-            alerts.append({"category": category or "Без категории", "currency": currency,
-                           "recent_7_days": recent_value, "baseline_weekly": baseline_week,
-                           "increase_percent": ((recent_value / baseline_week - 1) * 100).quantize(Decimal("0.1"))})
-    return {"period_days": 7, "baseline_days": 28, "alerts": alerts,
-            "note": "Alerts are statistical signals, not fraud detection; categories need sufficient history."}
+        if (
+            baseline_count >= 3
+            and recent_count >= 2
+            and baseline_week > ZERO
+            and recent_value >= baseline_week * Decimal("1.4")
+            and recent_value - baseline_week >= max(
+                Decimal("1"), baseline_week * Decimal("0.4")
+            )
+        ):
+            alerts.append(
+                {
+                    "category": category or "Без категории",
+                    "currency": currency,
+                    "recent_7_days": recent_value,
+                    "baseline_weekly": baseline_week,
+                    "increase_percent": (
+                        (recent_value / baseline_week - 1) * 100
+                    ).quantize(Decimal("0.1")),
+                }
+            )
+    return alerts
+
+
+@router.get("/anomalies")
+async def spending_anomalies(user: CurrentUser, session: DatabaseSession):
+    alerts = await collect_spending_anomalies(user, session, date.today())
+    return {
+        "period_days": 7,
+        "baseline_days": 28,
+        "alerts": alerts,
+        "note": (
+            "Alerts require at least three baseline and two recent transactions. "
+            "They are statistical signals, not fraud detection."
+        ),
+    }
 
 
 @router.get("/notifications/preferences")
