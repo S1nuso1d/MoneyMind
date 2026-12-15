@@ -50,7 +50,6 @@ async def list_transactions(
 
     statement = (
         select(Transaction)
-        .options(selectinload(Transaction.account))
         .join(Account, Transaction.account_id == Account.id)
         .where(Account.user_id == user.id)
     )
@@ -130,6 +129,7 @@ async def get_owned_transaction(
     """Find a transaction only through an account owned by the current user."""
     statement = (
         select(Transaction)
+        .options(selectinload(Transaction.account))
         .join(Account, Transaction.account_id == Account.id)
         .where(
             Transaction.id == transaction_id,
