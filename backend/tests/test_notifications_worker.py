@@ -81,6 +81,7 @@ def fixture_rows(days_before=0, timezone="UTC"):
         days_before_payment=days_before,
         payment_reminders=True,
         budget_warnings=False,
+        anomaly_alerts=False,
     )
     due = datetime.now(ZoneInfo(timezone)).date() + timedelta(days=days_before)
     payment = SimpleNamespace(
@@ -202,3 +203,21 @@ async def test_dispatch_sends_budget_warning_when_payment_reminders_are_disabled
     assert sent == 1
     assert "Бюджет почти исчерпан" in bot.messages[0][1]
     assert session.added[0].event_key.startswith("budget-warning:")
+
+
+@pytest.mark.asyncio
+async def test_dispatch_sends_anomaly_alert_when_enabled(monkeypatch):
+    user, preferences, _, _ = fixture_rows()
+    preferences.payment_reminders = False
+    preferences.budget_warnings = False
+    preferences.anomaly_alerts = True
+    anomaly = ("Продукты", "EUR", Decimal("1500"), Decimal("4000"), 2, 4)
+    session = FakeSession([[(user, preferences)], [anomaly]])
+    monkeypatch.setattr(notifications, "AsyncSessionFactory", lambda: SessionContext(session))
+    bot = FakeBot()
+
+    sent = await notifications.dispatch_due_payment_reminders(bot)
+
+    assert sent == 1
+    assert "Необычный рост расходов" in bot.messages[0][1]
+    assert session.added[0].event_key.startswith("spending-anomaly:")
