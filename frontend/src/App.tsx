@@ -737,7 +737,7 @@ function RecurringPaymentsPage({ payments, forecast, accounts, displayCurrency, 
           <div className="recurring-item-actions">
             <button type="button" className="button-secondary" onClick={() => { setEditingId(item.id); setName(item.name); setAmount(item.amount); setCategory(item.category ?? ""); setKind(item.kind); setAccountId(item.account_id); setFrequency(item.frequency); setInterval(String(item.interval)); setNextDueDate(item.next_due_date); setTimezone(item.timezone); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Изменить</button>
             <button type="button" className="button-secondary" onClick={() => void onToggle(item)}>{item.is_active ? "Пауза" : "Возобновить"}</button>
-            {item.is_active && <button type="button" className="button-primary" onClick={() => void onPay(item)}>Оплачено</button>}
+            {item.is_active && <button type="button" className="button-primary" onClick={() => void onPay(item)}>{item.kind === "income" ? "Получено" : "Оплачено"}</button>}
             <button type="button" className="row-action danger-action" aria-label="Удалить регулярный платёж" onClick={() => void onDelete(item)}><Trash2 size={15} /></button>
           </div>
         </article>) : <div className="empty-state">Регулярных платежей пока нет. Добавьте подписку, аренду или другое обязательство.</div>}
@@ -747,7 +747,7 @@ function RecurringPaymentsPage({ payments, forecast, accounts, displayCurrency, 
     <section className="panel recurring-forecast">
       <div className="panel-heading"><div><h3>Ближайшие списания</h3><p>Прогноз на {forecast?.days ?? 30} дней. Суммы приведены к {displayCurrency}.</p></div></div>
       {forecast?.items.length ? forecast.items.map((item, index) => <div className="info-row" key={`${item.recurring_payment_id}-${item.due_date}-${index}`}><span>{item.name} · {new Date(`${item.due_date}T00:00:00`).toLocaleDateString("ru-RU")}{item.overdue ? " · Просрочен" : ""}</span><strong className={item.kind === "income" ? "positive" : ""}>{item.kind === "income" ? "+" : "−"}{formatDisplayMoney(Number(item.amount), item.currency, displayCurrency, rates)}</strong></div>) : <div className="empty-state">На ближайшие 30 дней события не запланированы.</div>}
-      <p className="field-hint">MoneyMind не списывает деньги автоматически. Кнопка «Оплачено» создаёт расход в выбранном счёте и переносит дату следующего платежа.</p>
+      <p className="field-hint">MoneyMind не проводит банковские операции автоматически. Кнопка «Оплачено» или «Получено» фиксирует соответствующий доход/расход в выбранном счёте и переносит дату следующего события.</p>
     </section>
   </>;
 }
