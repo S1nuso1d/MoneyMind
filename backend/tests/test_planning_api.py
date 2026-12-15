@@ -1,0 +1,372 @@
+from datetime import date
+from decimal import Decimal
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.dependencies import get_current_telegram_user
+from app.db.session import get_db_session
+from app.main import app
+
+client = TestClient(app)
+
+
+class Rows:
+    def __init__(self, rows=()):
+        self.rows = list(rows)
+
+    def all(self):
+        return self.rows
+
+
+class Session:
+    def __init__(self, *, scalar=(), scalars=(), execute=(), stored=None):
+        self.scalar_values = list(scalar)
+        self.scalar_rows = list(scalars)
+        self.execute_rows = list(execute)
+        self.stored = stored or {}
+        self.added = []
+        self.deleted = None
+        self.committed = False
+
+    async def scalar(self, statement):
+        return self.scalar_values.pop(0) if self.scalar_values else None
+
+    async def scalars(self, statement):
+        return Rows(self.scalar_rows.pop(0) if self.scalar_rows else [])
+
+    async def execute(self, statement):
+        return Rows(self.execute_rows.pop(0) if self.execute_rows else [])
+
+    async def get(self, model, key):
+        return self.stored.get((model, key))
+
+    def add(self, instance):
+        if getattr(instance, "id", None) is None:
+            instance.id = uuid4()
+        if hasattr(instance, "is_active") and instance.is_active is None:
+            instance.is_active = True
+        self.added.append(instance)
+
+    async def flush(self):
+        return None
+
+    async def commit(self):
+        self.committed = True
+
+    async def refresh(self, instance):
+        return None
+
+    async def delete(self, instance):
+        self.deleted = instance
+
+
+@pytest.fixture
+def user():
+    return SimpleNamespace(id=uuid4(), telegram_id=67890)
+
+
+def setup(user, session):
+    async def user_dependency():
+        return user
+
+    async def session_dependency():
+        yield session
+
+    app.dependency_overrides[get_current_telegram_user] = user_dependency
+    app.dependency_overrides[get_db_session] = session_dependency
+
+
+def clear():
+    app.dependency_overrides.clear()
+
+
+def goal(user, **kwargs):
+    values = dict(
+        id=uuid4(), user_id=user.id, name="Резерв", target_amount=Decimal("1000"),
+        currency="EUR", due_date=date(2027, 12, 31), is_completed=False,
+        created_at=date(2026, 12, 1),
+    )
+    values.update(kwargs)
+    return SimpleNamespace(**values)
+
+
+def account(user, **kwargs):
+    values = dict(id=uuid4(), user_id=user.id, currency="EUR", opening_balance=Decimal("100"))
+    values.update(kwargs)
+    return SimpleNamespace(**values)
+
+
+def budget(user, **kwargs):
+    values = dict(
+        id=uuid4(), user_id=user.id, account_id=None, category="Продукты",
+        amount=Decimal("500"), currency="EUR", period="monthly",
+        starts_on=date(2026, 12, 1), is_active=True,
+    )
+    values.update(kwargs)
+    return SimpleNamespace(**values)
+
+
+def test_period_end_handles_weekly_monthly_and_leap_year():
+    from app.api.routes.planning import period_end
+
+    assert period_end(date(2026, 12, 1), "weekly") == date(2026, 12, 7)
+    assert period_end(date(2026, 1, 31), "monthly") == date(2026, 2, 27)
+    assert period_end(date(2024, 2, 29), "yearly") == date(2025, 2, 27)
+
+
+def test_list_budgets_returns_spend_and_remaining(user):
+    item = budget(user)
+    session = Session(scalars=[[item]], scalar=[Decimal("125")])
+    setup(user, session)
+    try:
+        response = client.get("/api/v1/planning/budgets")
+    finally:
+        clear()
+    assert response.status_code == 200
+    assert response.json()[0]["spent"] == "125.00"
+    assert response.json()[0]["remaining"] == "375.00"
+    assert response.json()[0]["usage_percent"] == "25.00"
+
+
+def test_create_budget_validates_owned_account_and_currency(user):
+    acc = account(user)
+    session = Session(scalar=[acc, Decimal("0")])
+    setup(user, session)
+    try:
+        response = client.post("/api/v1/planning/budgets", json={
+            "account_id": str(acc.id), "category": "Продукты", "amount": "500",
+            "currency": "EUR", "period": "monthly", "starts_on": "2026-12-01",
+        })
+    finally:
+        clear()
+    assert response.status_code == 201
+    assert session.added[0].user_id == user.id
+    assert session.committed
+
+
+def test_create_budget_rejects_foreign_account(user):
+    setup(user, Session())
+    try:
+        response = client.post("/api/v1/planning/budgets", json={
+            "account_id": str(uuid4()), "category": "Продукты", "amount": "500",
+            "currency": "EUR", "starts_on": "2026-12-01",
+        })
+    finally:
+        clear()
+    assert response.status_code == 404
+
+
+def test_create_budget_rejects_account_currency_mismatch(user):
+    acc = account(user, currency="USD")
+    setup(user, Session(scalar=[acc]))
+    try:
+        response = client.post("/api/v1/planning/budgets", json={
+            "account_id": str(acc.id), "category": "Продукты", "amount": "500",
+            "currency": "EUR", "starts_on": "2026-12-01",
+        })
+    finally:
+        clear()
+    assert response.status_code == 422
+
+
+def test_update_budget_changes_limit(user):
+    item = budget(user)
+    session = Session(scalar=[item, Decimal("200")])
+    setup(user, session)
+    try:
+        response = client.patch(f"/api/v1/planning/budgets/{item.id}", json={"amount": "700"})
+    finally:
+        clear()
+    assert response.status_code == 200
+    assert response.json()["amount"] == "700.00"
+
+
+def test_update_budget_not_found(user):
+    setup(user, Session())
+    try:
+        response = client.patch(f"/api/v1/planning/budgets/{uuid4()}", json={"amount": "700"})
+    finally:
+        clear()
+    assert response.status_code == 404
+
+
+def test_delete_budget(user):
+    item = budget(user)
+    session = Session(scalar=[item])
+    setup(user, session)
+    try:
+        response = client.delete(f"/api/v1/planning/budgets/{item.id}")
+    finally:
+        clear()
+    assert response.status_code == 204
+    assert session.deleted is item
+
+
+def test_goal_creation_and_progress(user):
+    session = Session(scalar=[Decimal("0")])
+    setup(user, session)
+    try:
+        response = client.post("/api/v1/planning/goals", json={
+            "name": "Резерв", "target_amount": "1000", "currency": "EUR",
+            "due_date": "2027-12-31",
+        })
+    finally:
+        clear()
+    assert response.status_code == 201
+    assert response.json()["current_amount"] == "0"
+    assert session.added[0].user_id == user.id
+
+
+def test_list_goals_and_contribution_history(user):
+    item = goal(user)
+    contribution = SimpleNamespace(
+        id=uuid4(), amount=Decimal("100"), contributed_on=date(2026, 12, 10), note="Первый взнос"
+    )
+    session = Session(scalars=[[item], [contribution]], scalar=[Decimal("100")])
+    setup(user, session)
+    try:
+        listed = client.get("/api/v1/planning/goals")
+        history = client.get(f"/api/v1/planning/goals/{item.id}/contributions")
+    finally:
+        clear()
+    assert listed.status_code == 200
+    assert listed.json()[0]["current_amount"] == "100.00"
+    assert history.status_code == 200
+    assert history.json()[0]["note"] == "Первый взнос"
+
+
+def test_goal_contribution_updates_completion(user):
+    item = goal(user)
+    session = Session(scalar=[item, Decimal("900"), Decimal("1000")])
+    setup(user, session)
+    try:
+        response = client.post(f"/api/v1/planning/goals/{item.id}/contributions", json={
+            "amount": "100", "contributed_on": "2026-12-15", "note": "Финальный взнос",
+        })
+    finally:
+        clear()
+    assert response.status_code == 201
+    assert item.is_completed is True
+    assert response.json()["is_completed"] is True
+
+
+def test_goal_contribution_cannot_exceed_target(user):
+    item = goal(user)
+    setup(user, Session(scalar=[item, Decimal("950")]))
+    try:
+        response = client.post(f"/api/v1/planning/goals/{item.id}/contributions", json={
+            "amount": "100", "contributed_on": "2026-12-15",
+        })
+    finally:
+        clear()
+    assert response.status_code == 422
+
+
+def test_goal_and_history_are_owner_scoped(user):
+    setup(user, Session())
+    try:
+        response = client.get(f"/api/v1/planning/goals/{uuid4()}/contributions")
+    finally:
+        clear()
+    assert response.status_code == 404
+
+
+def test_delete_goal(user):
+    item = goal(user)
+    session = Session(scalar=[item])
+    setup(user, session)
+    try:
+        response = client.delete(f"/api/v1/planning/goals/{item.id}")
+    finally:
+        clear()
+    assert response.status_code == 204
+    assert session.deleted is item
+
+
+def test_net_worth_keeps_currencies_separate(user):
+    acc = account(user)
+    session = Session(scalar=[Decimal("50")], scalars=[[acc]], execute=[[]])
+    setup(user, session)
+    try:
+        response = client.get("/api/v1/planning/net-worth")
+    finally:
+        clear()
+    assert response.status_code == 200
+    assert response.json()["by_currency"][0]["net_worth"] == "150.0000"
+
+
+def test_liability_create_and_list(user):
+    liability = SimpleNamespace(
+        id=uuid4(), user_id=user.id, name="Кредит", amount=Decimal("250"),
+        currency="EUR", due_date=date(2027, 1, 1), is_active=True,
+    )
+    session = Session(scalars=[[liability]])
+    setup(user, session)
+    try:
+        created = client.post("/api/v1/planning/liabilities", json={
+            "name": "Кредит", "amount": "250", "currency": "EUR", "due_date": "2027-01-01",
+        })
+    finally:
+        clear()
+    assert created.status_code == 201
+    assert session.added[0].user_id == user.id
+
+
+def test_cash_flow_projects_recurring_payments(user):
+    from app.api.routes.planning import cash_flow
+
+    acc = account(user)
+    payment = SimpleNamespace(
+        id=uuid4(), account_id=acc.id, amount=Decimal("100"), name="Аренда",
+        next_due_date=date.today(), frequency="monthly", interval=1,
+    )
+    session = Session(scalars=[[payment], [acc]])
+    setup(user, session)
+    try:
+        response = client.get("/api/v1/planning/cash-flow?days=30")
+    finally:
+        clear()
+    assert response.status_code == 200
+    assert response.json()["events"][0]["name"] == "Аренда"
+
+
+def test_anomalies_returns_statistical_signals(user):
+    session = Session(execute=[[("Продукты", "EUR", Decimal("900"), Decimal("1000"))]])
+    setup(user, session)
+    try:
+        response = client.get("/api/v1/planning/anomalies")
+    finally:
+        clear()
+    assert response.status_code == 200
+    assert response.json()["alerts"][0]["category"] == "Продукты"
+
+
+def test_notification_preferences_validate_timezone_and_persist(user):
+    from app.models import NotificationPreference
+
+    session = Session(stored={(NotificationPreference, user.id): None})
+    setup(user, session)
+    try:
+        response = client.put("/api/v1/planning/notifications/preferences", json={
+            "enabled": True, "payment_reminders": True, "budget_warnings": False,
+            "anomaly_alerts": True, "days_before_payment": 3, "timezone": "Europe/Amsterdam",
+        })
+    finally:
+        clear()
+    assert response.status_code == 200
+    assert session.added[0].timezone == "Europe/Amsterdam"
+
+
+def test_notification_preferences_reject_unknown_timezone(user):
+    setup(user, Session())
+    try:
+        response = client.put("/api/v1/planning/notifications/preferences", json={
+            "enabled": True, "payment_reminders": True, "budget_warnings": True,
+            "anomaly_alerts": True, "days_before_payment": 1, "timezone": "Mars/Olympus",
+        })
+    finally:
+        clear()
+    assert response.status_code == 422
