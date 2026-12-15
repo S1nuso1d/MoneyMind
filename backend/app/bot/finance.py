@@ -39,7 +39,9 @@ async def create_user_account(
         select(Account.id).where(Account.user_id == user.id).limit(1)
     )
     if existing is not None:
-        raise ValueError("An account already exists. Multiple accounts are not supported yet.")
+        raise ValueError(
+            "The first account already exists. Add additional accounts in the MoneyMind Mini App."
+        )
 
     user.display_currency = currency
     account = Account(user_id=user.id, name=name, currency=currency)
