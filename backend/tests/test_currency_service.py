@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -9,7 +10,9 @@ from app.bot.finance import convert_amount_for_display, get_user_display_currenc
 from app.core.currency import (
     CurrencyRateError,
     fetch_exchange_rates,
+    get_cached_exchange_rates,
     get_conversion_rate,
+    parse_provider_timestamp,
 )
 
 
@@ -161,3 +164,154 @@ async def test_get_user_display_currency_defaults_when_user_missing():
             return None
 
     assert await get_user_display_currency(Session(), 123) == "RUB"
+
+
+class FakeScalarResult:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def scalars(self):
+        return self
+
+    def all(self):
+        return self.rows
+
+
+class FakeRateSession:
+    def __init__(self, rows=None):
+        self.rows = list(rows or [])
+        self.committed = False
+
+    async def execute(self, statement):
+        return FakeScalarResult(self.rows)
+
+    def add(self, instance):
+        self.rows.append(instance)
+
+    async def commit(self):
+        self.committed = True
+
+
+def make_rate_row(rate, fetched_at, provider_updated_at=None, quote="EUR"):
+    from app.models import ExchangeRate
+
+    return ExchangeRate(
+        base_currency="USD",
+        quote_currency=quote,
+        rate=Decimal(rate),
+        provider="open-er-api",
+        provider_updated_at=provider_updated_at,
+        fetched_at=fetched_at,
+    )
+
+
+def test_parse_provider_timestamp_handles_valid_and_invalid_values():
+    assert parse_provider_timestamp("Tue, 15 Dec 2026 00:00:01 +0000") == datetime(
+        2026, 12, 15, 0, 0, 1, tzinfo=UTC
+    )
+    assert parse_provider_timestamp("not a timestamp") is None
+    assert parse_provider_timestamp("") is None
+
+
+@pytest.mark.asyncio
+async def test_cached_exchange_rates_returns_fresh_snapshot_without_provider(monkeypatch):
+    now = datetime(2026, 12, 15, 12, tzinfo=UTC)
+    row = make_rate_row("0.85", now - timedelta(hours=1), now - timedelta(hours=2))
+    session = FakeRateSession([row])
+
+    async def unexpected_fetch(*args, **kwargs):
+        raise AssertionError("A fresh snapshot must be served from the database.")
+
+    monkeypatch.setattr("app.core.currency.fetch_exchange_rates", unexpected_fetch)
+    date, rates, stale = await get_cached_exchange_rates(
+        session, "USD", ["EUR"], now=now
+    )
+
+    assert rates == {"EUR": Decimal("0.85"), "USD": Decimal("1")}
+    assert date == (now - timedelta(hours=2)).isoformat()
+    assert stale is False
+    assert session.committed is False
+
+
+@pytest.mark.asyncio
+async def test_cached_exchange_rates_persists_provider_snapshot(monkeypatch):
+    now = datetime(2026, 12, 15, 12, tzinfo=UTC)
+    session = FakeRateSession()
+
+    async def fetch(base, symbols):
+        assert base == "USD"
+        assert symbols == ["EUR"]
+        return "Tue, 15 Dec 2026 00:00:01 +0000", {"EUR": Decimal("0.912345678901")}
+
+    monkeypatch.setattr("app.core.currency.fetch_exchange_rates", fetch)
+    date, rates, stale = await get_cached_exchange_rates(
+        session, "USD", ["EUR"], now=now
+    )
+
+    assert rates["EUR"] == Decimal("0.912345678901")
+    assert rates["USD"] == Decimal("1")
+    assert date.startswith("Tue, 15 Dec")
+    assert stale is False
+    assert session.committed is True
+    assert len(session.rows) == 1
+    assert session.rows[0].fetched_at == now
+    assert session.rows[0].provider_updated_at == datetime(
+        2026, 12, 15, 0, 0, 1, tzinfo=UTC
+    )
+
+
+@pytest.mark.asyncio
+async def test_cached_exchange_rates_uses_bounded_stale_snapshot_on_provider_failure(monkeypatch):
+    now = datetime(2026, 12, 15, 12, tzinfo=UTC)
+    row = make_rate_row("0.85", now - timedelta(hours=20))
+    session = FakeRateSession([row])
+
+    async def failed_fetch(*args, **kwargs):
+        raise CurrencyRateError("offline")
+
+    monkeypatch.setattr("app.core.currency.fetch_exchange_rates", failed_fetch)
+    _, rates, stale = await get_cached_exchange_rates(
+        session, "USD", ["EUR"], now=now
+    )
+
+    assert rates["EUR"] == Decimal("0.85")
+    assert stale is True
+
+
+@pytest.mark.asyncio
+async def test_cached_exchange_rates_rejects_snapshot_older_than_stale_limit(monkeypatch):
+    now = datetime(2026, 12, 15, 12, tzinfo=UTC)
+    row = make_rate_row("0.85", now - timedelta(hours=73))
+    session = FakeRateSession([row])
+
+    async def failed_fetch(*args, **kwargs):
+        raise CurrencyRateError("offline")
+
+    monkeypatch.setattr("app.core.currency.fetch_exchange_rates", failed_fetch)
+    with pytest.raises(CurrencyRateError):
+        await get_cached_exchange_rates(session, "USD", ["EUR"], now=now)
+
+
+@pytest.mark.asyncio
+async def test_cached_exchange_rates_refreshes_when_any_requested_pair_is_missing(monkeypatch):
+    now = datetime(2026, 12, 15, 12, tzinfo=UTC)
+    row = make_rate_row("0.85", now - timedelta(hours=1))
+    session = FakeRateSession([row])
+
+    async def fetch(base, symbols):
+        assert symbols == ["EUR", "GBP"]
+        return "today", {"EUR": Decimal("0.86"), "GBP": Decimal("0.79")}
+
+    monkeypatch.setattr("app.core.currency.fetch_exchange_rates", fetch)
+    _, rates, stale = await get_cached_exchange_rates(
+        session, "USD", ["EUR", "GBP"], now=now
+    )
+
+    assert rates == {
+        "EUR": Decimal("0.86"),
+        "GBP": Decimal("0.79"),
+        "USD": Decimal("1"),
+    }
+    assert stale is False
+    assert session.committed is True
+    assert len(session.rows) == 3
