@@ -130,7 +130,7 @@ docker-compose.yml
    | `/history` | Show the latest 10 transactions | `/history` |
    | `/help` | Show available commands | `/help` |
 
-   Amounts support up to four decimal places. The current bot version supports one account per user.
+   Amounts support up to four decimal places. The `/account` command creates the initial account; additional accounts can be managed in the authenticated Mini App.
 
 ### Transaction API
 
