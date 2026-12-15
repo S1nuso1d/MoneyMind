@@ -196,6 +196,9 @@ export const moneyApi = {
   getLiabilities: () => request<ApiLiability[]>("/planning/liabilities"),
   createLiability: (payload:{name:string;amount:string;currency:string;due_date:string|null}) =>
     request<ApiLiability>("/planning/liabilities",{method:"POST",body:JSON.stringify(payload)}),
+  updateLiability: (id:string,payload:Partial<{name:string;amount:string;currency:string;due_date:string|null;is_active:boolean}>) =>
+    request<ApiLiability>(`/planning/liabilities/${id}`,{method:"PATCH",body:JSON.stringify(payload)}),
+  deleteLiability: (id:string) => request<void>(`/planning/liabilities/${id}`,{method:"DELETE"}),
   getNetWorth: () => request<ApiNetWorth>("/planning/net-worth"),
   getCashFlow: (days=90) => request<ApiCashFlow>(`/planning/cash-flow?days=${days}`),
   getAnomalies: () => request<ApiAnomalies>("/planning/anomalies"),
