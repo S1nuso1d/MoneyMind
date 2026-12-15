@@ -233,10 +233,11 @@ async def test_cached_exchange_rates_returns_fresh_snapshot_without_provider(mon
     assert date == (now - timedelta(hours=2)).isoformat()
     assert stale is False
     assert session.committed is False
-    assert "pg_advisory_xact_lock" in session.executed_statements[0][0]
-    assert session.executed_statements[0][1] == {
-        "lock_key": "open-er-api:USD"
-    }
+    assert len(session.executed_statements) == 1
+    assert all(
+        "pg_advisory_xact_lock" not in statement
+        for statement, _ in session.executed_statements
+    )
 
 
 @pytest.mark.asyncio
@@ -259,6 +260,11 @@ async def test_cached_exchange_rates_persists_provider_snapshot(monkeypatch):
     assert date.startswith("Tue, 15 Dec")
     assert stale is False
     assert session.committed is True
+    assert any(
+        "pg_advisory_xact_lock" in statement
+        and params == {"lock_key": "open-er-api:USD"}
+        for statement, params in session.executed_statements
+    )
     assert len(session.rows) == 1
     assert session.rows[0].fetched_at == now
     assert session.rows[0].provider_updated_at == datetime(
