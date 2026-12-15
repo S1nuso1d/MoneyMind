@@ -1,0 +1,83 @@
+from datetime import date
+from decimal import Decimal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from typing import Annotated
+
+Currency = Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
+PositiveAmount = Annotated[Decimal, Field(gt=0, max_digits=19, decimal_places=4)]
+
+
+class BudgetCreate(BaseModel):
+    account_id: UUID | None = None
+    category: str = Field(min_length=1, max_length=80)
+    amount: PositiveAmount
+    currency: Currency
+    period: str = Field(default="monthly", pattern=r"^(weekly|monthly|yearly)$")
+    starts_on: date
+
+
+class BudgetUpdate(BaseModel):
+    account_id: UUID | None = None
+    category: str | None = Field(default=None, min_length=1, max_length=80)
+    amount: PositiveAmount | None = None
+    currency: Currency | None = None
+    period: str | None = Field(default=None, pattern=r"^(weekly|monthly|yearly)$")
+    starts_on: date | None = None
+    is_active: bool | None = None
+
+
+class BudgetRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    account_id: UUID | None
+    category: str
+    amount: Decimal
+    currency: str
+    period: str
+    starts_on: date
+    is_active: bool
+    spent: Decimal = Decimal("0")
+    remaining: Decimal = Decimal("0")
+    usage_percent: Decimal = Decimal("0")
+
+
+class GoalCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    target_amount: PositiveAmount
+    currency: Currency
+    due_date: date | None = None
+
+
+class GoalRead(BaseModel):
+    id: UUID
+    name: str
+    target_amount: Decimal
+    current_amount: Decimal
+    currency: str
+    due_date: date | None
+    is_completed: bool
+    monthly_required: Decimal | None
+
+
+class ContributionCreate(BaseModel):
+    amount: PositiveAmount
+    contributed_on: date
+    note: str | None = Field(default=None, max_length=250)
+
+
+class LiabilityCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    amount: Annotated[Decimal, Field(ge=0, max_digits=19, decimal_places=4)]
+    currency: Currency
+    due_date: date | None = None
+
+
+class NotificationPreferenceUpdate(BaseModel):
+    enabled: bool = True
+    payment_reminders: bool = True
+    budget_warnings: bool = True
+    anomaly_alerts: bool = True
+    days_before_payment: int = Field(default=1, ge=0, le=30)
+    timezone: str = Field(default="UTC", min_length=1, max_length=64)
