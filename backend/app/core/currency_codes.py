@@ -47,6 +47,6 @@ def format_currency_amount(amount: Decimal, currency: str) -> str:
 
 CurrencyCode = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Z]{3}$"),
+    StringConstraints(strip_whitespace=True),
     AfterValidator(normalize_currency_code),
 ]
