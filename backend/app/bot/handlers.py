@@ -16,7 +16,7 @@ from app.bot.finance import (
 from app.bot.users import get_or_create_user
 from app.core.config import settings
 from app.core.currency import get_conversion_rate
-from app.core.currency_codes import format_currency_amount
+from app.core.currency_codes import format_currency_amount, normalize_currency_code
 from app.db.session import AsyncSessionFactory
 
 router = Router(name="moneymind")
@@ -89,10 +89,16 @@ async def account_handler(message: Message) -> None:
         )
         return
 
-    currency = parts[1].upper()
     name = parts[2].strip()
-    if len(currency) != 3 or not currency.isalpha() or not name:
-        await message.answer("Проверь валюту и название счёта. Пример: /account EUR Main account")
+    try:
+        currency = normalize_currency_code(parts[1])
+    except ValueError:
+        await message.answer(
+            "Укажи действующий код валюты ISO 4217. Пример: /account EUR Main account"
+        )
+        return
+    if not name:
+        await message.answer("Укажи название счёта. Пример: /account EUR Main account")
         return
 
     async with AsyncSessionFactory() as session:
