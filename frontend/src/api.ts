@@ -1,6 +1,7 @@
 
 export type ApiBudget = { id:string; account_id:string|null; category:string; amount:string; currency:string; period:string; starts_on:string; is_active:boolean; spent:string; remaining:string; usage_percent:string };
 export type ApiGoal = { id:string; name:string; target_amount:string; current_amount:string; currency:string; due_date:string|null; is_completed:boolean; monthly_required:string|null };
+export type ApiGoalContribution = { id:string; amount:string; contributed_on:string; note:string|null };
 export type ApiLiability = { id:string; name:string; amount:string; currency:string; due_date:string|null; is_active:boolean };
 export type ApiNetWorth = { by_currency:{currency:string;assets:string;liabilities:string;net_worth:string}[]; note:string };
 export type ApiCashFlow = { from:string;to:string;events:{date:string;kind:string;name:string;amount:string;currency:string;source:string}[];note:string };
@@ -186,6 +187,7 @@ export const moneyApi = {
     request<ApiBudget>(`/planning/budgets/${id}`,{method:"PATCH",body:JSON.stringify(payload)}),
   deleteBudget: (id:string) => request<void>(`/planning/budgets/${id}`,{method:"DELETE"}),
   getGoals: () => request<ApiGoal[]>("/planning/goals"),
+  getGoalContributions: (id:string) => request<ApiGoalContribution[]>(`/planning/goals/${id}/contributions`),
   createGoal: (payload:{name:string;target_amount:string;currency:string;due_date:string|null}) =>
     request<ApiGoal>("/planning/goals",{method:"POST",body:JSON.stringify(payload)}),
   contributeGoal: (id:string,payload:{amount:string;contributed_on:string;note:string|null}) =>
