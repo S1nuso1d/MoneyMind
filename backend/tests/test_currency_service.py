@@ -141,7 +141,7 @@ async def test_convert_amount_for_display_converts_using_decimal(monkeypatch):
     amount = await convert_amount_for_display(
         object(), Decimal("100.00"), "EUR", "USD"
     )
-    assert amount == Decimal("50.0000")
+    assert amount == Decimal("50.00")
 
 
 @pytest.mark.asyncio
@@ -284,7 +284,7 @@ async def test_cached_exchange_rates_persists_provider_snapshot(monkeypatch):
 @pytest.mark.asyncio
 async def test_cached_exchange_rates_uses_bounded_stale_snapshot_on_provider_failure(monkeypatch):
     now = datetime(2026, 12, 15, 12, tzinfo=UTC)
-    row = make_rate_row("0.85", now - timedelta(hours=20))
+    row = make_rate_row("0.85", now - timedelta(hours=20), now - timedelta(hours=21))
     session = FakeRateSession([row])
 
     async def failed_fetch(*args, **kwargs):
@@ -361,6 +361,27 @@ async def test_cached_exchange_rates_marks_old_provider_snapshot_as_stale(monkey
 
     assert rates["EUR"] == Decimal("0.85")
     assert stale is True
+
+
+
+@pytest.mark.asyncio
+async def test_cached_exchange_rates_rejects_snapshot_without_provider_timestamp(monkeypatch):
+    now = datetime(2026, 12, 15, 12, tzinfo=UTC)
+    row = make_rate_row("0.85", now - timedelta(hours=1))
+    session = FakeRateSession([row])
+
+    async def failed_fetch(*args, **kwargs):
+        raise CurrencyRateError("offline")
+
+    monkeypatch.setattr("app.core.currency.fetch_exchange_rates", failed_fetch)
+    with pytest.raises(CurrencyRateError):
+        await get_cached_exchange_rates(session, "USD", ["EUR"], now=now)
+
+
+@pytest.mark.asyncio
+async def test_cached_exchange_rates_rejects_non_iso_currency_codes():
+    with pytest.raises(CurrencyRateError, match="ISO 4217"):
+        await get_cached_exchange_rates(FakeRateSession(), "ZZZ", ["EUR"])
 
 
 @pytest.mark.asyncio
