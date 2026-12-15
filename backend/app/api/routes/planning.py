@@ -215,13 +215,37 @@ async def delete_budget(budget_id: UUID, user: CurrentUser, session: DatabaseSes
     await session.commit()
 
 
-async def goal_read(goal: FinancialGoal, session: AsyncSession) -> GoalRead:
+def monthly_required_contribution(
+    target_amount: Decimal,
+    current_amount: Decimal,
+    due_date: date | None,
+    today: date,
+) -> Decimal | None:
+    """Calculate the required monthly contribution using the user's local date."""
+    remaining = max(target_amount - current_amount, ZERO)
+    if due_date is None or due_date <= today or remaining == ZERO:
+        return None
+    months = max(
+        1,
+        (due_date.year - today.year) * 12
+        + due_date.month
+        - today.month
+        + int(due_date.day > today.day),
+    )
+    return (remaining / months).quantize(Decimal("0.01"))
+
+
+async def goal_read(
+    goal: FinancialGoal,
+    session: AsyncSession,
+    *,
+    timezone_name: str = "UTC",
+) -> GoalRead:
     current = Decimal(await session.scalar(select(func.coalesce(func.sum(GoalContribution.amount), 0)).where(GoalContribution.goal_id == goal.id)) or ZERO)
-    remaining = max(goal.target_amount - current, ZERO)
-    monthly = None
-    if goal.due_date and goal.due_date > date.today() and remaining > ZERO:
-        months = max(1, (goal.due_date.year - date.today().year) * 12 + goal.due_date.month - date.today().month + (goal.due_date.day > date.today().day))
-        monthly = (remaining / months).quantize(Decimal("0.01"))
+    local_today = datetime.now(ZoneInfo(timezone_name)).date()
+    monthly = monthly_required_contribution(
+        goal.target_amount, current, goal.due_date, local_today
+    )
     return GoalRead(id=goal.id, name=goal.name, target_amount=goal.target_amount, current_amount=current,
                     currency=goal.currency, due_date=goal.due_date, is_completed=goal.is_completed or current >= goal.target_amount,
                     monthly_required=monthly)
@@ -230,7 +254,11 @@ async def goal_read(goal: FinancialGoal, session: AsyncSession) -> GoalRead:
 @router.get("/goals", response_model=list[GoalRead])
 async def list_goals(user: CurrentUser, session: DatabaseSession):
     goals = (await session.scalars(select(FinancialGoal).where(FinancialGoal.user_id == user.id).order_by(FinancialGoal.created_at.desc()))).all()
-    return [await goal_read(goal, session) for goal in goals]
+    timezone_name = await get_user_timezone(user, session)
+    return [
+        await goal_read(goal, session, timezone_name=timezone_name)
+        for goal in goals
+    ]
 
 
 @router.post("/goals", response_model=GoalRead, status_code=status.HTTP_201_CREATED)
@@ -239,7 +267,8 @@ async def create_goal(payload: GoalCreate, user: CurrentUser, session: DatabaseS
     session.add(goal)
     await session.commit()
     await session.refresh(goal)
-    return await goal_read(goal, session)
+    timezone_name = await get_user_timezone(user, session)
+    return await goal_read(goal, session, timezone_name=timezone_name)
 
 
 @router.get("/goals/{goal_id}/contributions", response_model=list[GoalContributionRead])
@@ -291,7 +320,8 @@ async def contribute_to_goal(goal_id: UUID, payload: ContributionCreate, user: C
         goal.is_completed = True
     await session.commit()
     await session.refresh(goal)
-    return await goal_read(goal, session)
+    timezone_name = await get_user_timezone(user, session)
+    return await goal_read(goal, session, timezone_name=timezone_name)
 
 
 @router.delete("/goals/{goal_id}", status_code=status.HTTP_204_NO_CONTENT)
