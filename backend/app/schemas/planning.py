@@ -33,6 +33,15 @@ class BudgetUpdate(BaseModel):
     starts_on: date | None = None
     is_active: bool | None = None
 
+    @model_validator(mode="after")
+    def validate_changes(self) -> "BudgetUpdate":
+        if not self.model_fields_set:
+            raise ValueError("At least one field must be provided.")
+        for field in ("category", "amount", "currency", "period", "starts_on", "is_active"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null.")
+        return self
+
 
 class BudgetRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -114,3 +123,12 @@ class LiabilityUpdate(BaseModel):
     currency: CurrencyCode | None = None
     due_date: date | None = None
     is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_changes(self) -> "LiabilityUpdate":
+        if not self.model_fields_set:
+            raise ValueError("At least one field must be provided.")
+        for field in ("name", "amount", "currency", "is_active"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null.")
+        return self
