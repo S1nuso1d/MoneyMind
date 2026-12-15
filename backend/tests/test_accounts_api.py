@@ -20,13 +20,28 @@ class FakeResult:
 
 
 class FakeSession:
-    def __init__(self, items: list[object]) -> None:
+    def __init__(self, items: list[object], scalar_values=()) -> None:
         self.items = items
+        self.scalar_values = list(scalar_values)
         self.statement = None
+        self.added = None
+        self.committed = False
 
     async def scalars(self, statement: object) -> FakeResult:
         self.statement = statement
         return FakeResult(self.items)
+
+    async def scalar(self, statement: object):
+        return self.scalar_values.pop(0) if self.scalar_values else None
+
+    def add(self, instance: object) -> None:
+        self.added = instance
+
+    async def commit(self) -> None:
+        self.committed = True
+
+    async def refresh(self, instance: object) -> None:
+        return None
 
 
 def override_user(user):
@@ -85,3 +100,42 @@ def test_list_accounts_returns_empty_list_when_user_has_no_accounts() -> None:
 
     assert response.status_code == 200
     assert response.json() == []
+
+
+
+def test_create_first_account_sets_display_currency() -> None:
+    user = SimpleNamespace(id=uuid4(), telegram_id=12345, display_currency="RUB")
+    session = FakeSession([], scalar_values=[None, None])
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+    app.dependency_overrides[get_db_session] = override_session(session)
+
+    try:
+        response = client.post(
+            "/api/v1/accounts",
+            json={"name": "Основной", "currency": "EUR", "opening_balance": "125.00"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 201
+    assert user.display_currency == "EUR"
+    assert session.added.currency == "EUR"
+    assert session.committed is True
+
+
+def test_creating_additional_account_preserves_display_currency() -> None:
+    user = SimpleNamespace(id=uuid4(), telegram_id=12345, display_currency="EUR")
+    session = FakeSession([], scalar_values=[None, uuid4()])
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+    app.dependency_overrides[get_db_session] = override_session(session)
+
+    try:
+        response = client.post(
+            "/api/v1/accounts",
+            json={"name": "Savings", "currency": "USD", "opening_balance": "0"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 201
+    assert user.display_currency == "EUR"
