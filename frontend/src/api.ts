@@ -8,6 +8,7 @@ export type ApiCashFlow = {
   from:string; to:string;
   events:{date:string;kind:"income"|"expense";name:string;amount:string;currency:string;account_id:string;account_name:string;projected_balance_after:string;source:string}[];
   balances:{account_id:string;account_name:string;currency:string;current_balance:string;projected_balance:string}[];
+  month_end_balances:{date:string;account_id:string;account_name:string;currency:string;projected_balance:string}[];
   note:string;
 };
 export type ApiAnomalies = { period_days:number;baseline_days:number;alerts:{category:string;currency:string;recent_7_days:string;baseline_weekly:string;increase_percent:string}[];note:string };
