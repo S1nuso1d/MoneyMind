@@ -93,8 +93,9 @@ def payment(account_id, *, due=None, active=True, frequency="monthly", interval=
     return SimpleNamespace(
         id=uuid4(), user_id=uuid4(), account_id=account_id, name="Аренда",
         amount=Decimal("25000.00"), category="Жильё", kind=kind, frequency=frequency,
-        interval=interval, next_due_date=due or date.today(), timezone="Europe/Moscow",
-        is_active=active,
+        interval=interval, next_due_date=due or date.today(),
+        anchor_day=(due or date.today()).day, anchor_month=(due or date.today()).month,
+        timezone="Europe/Moscow", is_active=active,
     )
 
 
@@ -106,6 +107,26 @@ def test_advance_due_date_handles_weekly_monthly_and_yearly():
     assert advance_due_date(date(2026, 12, 1), "weekly", 2) == date(2026, 12, 15)
     assert advance_due_date(date(2026, 1, 31), "monthly", 1) == date(2026, 2, 28)
     assert advance_due_date(date(2024, 2, 29), "yearly", 1) == date(2025, 2, 28)
+
+
+def test_advance_due_date_preserves_original_month_and_year_anchors():
+    february = advance_due_date(
+        date(2026, 1, 31), "monthly", 1, anchor_day=31, anchor_month=1
+    )
+    march = advance_due_date(
+        february, "monthly", 1, anchor_day=31, anchor_month=1
+    )
+    assert february == date(2026, 2, 28)
+    assert march == date(2026, 3, 31)
+
+    non_leap = advance_due_date(
+        date(2024, 2, 29), "yearly", 1, anchor_day=29, anchor_month=2
+    )
+    leap = advance_due_date(
+        non_leap, "yearly", 1, anchor_day=29, anchor_month=2
+    )
+    assert non_leap == date(2025, 2, 28)
+    assert leap == date(2026, 2, 28)
 
 
 def test_list_recurring_payments_returns_owned_rows(user):
@@ -138,6 +159,8 @@ def test_create_recurring_payment_for_owned_account(user):
     assert response.status_code == 201
     assert response.json()["currency"] == "RUB"
     assert session.added.user_id == user.id
+    assert session.added.anchor_day == 20
+    assert session.added.anchor_month == 12
     assert session.committed is True
 
 
@@ -183,6 +206,7 @@ def test_update_recurring_payment_changes_fields(user):
     assert response.json()["name"] == "Квартира"
     assert response.json()["is_active"] is False
     assert item.amount == Decimal("27000")
+    assert item.anchor_day == item.next_due_date.day
 
 
 def test_update_recurring_payment_can_change_account(user):
