@@ -16,7 +16,10 @@ from app.schemas.preferences import PreferencesUpdate
 from app.schemas.planning import GoalCreate
 
 
-@pytest.mark.parametrize(("raw", "expected"), [("USD", "USD"), ("eur", "EUR"), (" JPY ", "JPY")])
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("USD", "USD"), ("eur", "EUR"), (" JPY ", "JPY")],
+)
 def test_normalize_currency_code_accepts_iso_4217_codes(raw, expected):
     assert normalize_currency_code(raw) == expected
 
@@ -64,7 +67,12 @@ def test_account_and_preferences_schemas_normalize_iso_currency_codes():
     "model_data",
     [
         {"name": "Cash", "currency": "ZZZ"},
-        {"name": "Goal", "target_amount": "100", "currency": "ZZZ", "due_date": date(2027, 1, 1)},
+        {
+            "name": "Goal",
+            "target_amount": "100",
+            "currency": "ZZZ",
+            "due_date": date(2027, 1, 1),
+        },
     ],
 )
 def test_financial_schemas_reject_unknown_currency_codes(model_data):
