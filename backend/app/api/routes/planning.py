@@ -28,6 +28,7 @@ from app.schemas.planning import (
     BudgetUpdate,
     ContributionCreate,
     GoalCreate,
+    GoalContributionRead,
     GoalRead,
     LiabilityCreate,
     NotificationPreferenceUpdate,
@@ -145,6 +146,30 @@ async def create_goal(payload: GoalCreate, user: CurrentUser, session: DatabaseS
     await session.commit()
     await session.refresh(goal)
     return await goal_read(goal, session)
+
+
+@router.get("/goals/{goal_id}/contributions", response_model=list[GoalContributionRead])
+async def list_goal_contributions(
+    goal_id: UUID, user: CurrentUser, session: DatabaseSession
+):
+    goal = await session.scalar(
+        select(FinancialGoal).where(
+            FinancialGoal.id == goal_id, FinancialGoal.user_id == user.id
+        )
+    )
+    if goal is None:
+        raise HTTPException(404, "Goal not found.")
+    contributions = (
+        await session.scalars(
+            select(GoalContribution)
+            .where(
+                GoalContribution.goal_id == goal.id,
+                GoalContribution.user_id == user.id,
+            )
+            .order_by(GoalContribution.contributed_on.desc(), GoalContribution.created_at.desc())
+        )
+    ).all()
+    return contributions
 
 
 @router.post("/goals/{goal_id}/contributions", response_model=GoalRead, status_code=status.HTTP_201_CREATED)
