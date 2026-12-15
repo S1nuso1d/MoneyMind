@@ -92,7 +92,7 @@ def setup_overrides(user, session):
 def payment(account_id, *, due=None, active=True, frequency="monthly", interval=1):
     return SimpleNamespace(
         id=uuid4(), user_id=uuid4(), account_id=account_id, name="Аренда",
-        amount=Decimal("25000.00"), category="Жильё", frequency=frequency,
+        amount=Decimal("25000.00"), category="Жильё", kind="expense", frequency=frequency,
         interval=interval, next_due_date=due or date.today(), timezone="Europe/Moscow",
         is_active=active,
     )
