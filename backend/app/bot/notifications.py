@@ -91,10 +91,6 @@ async def dispatch_due_payment_reminders(bot: Bot) -> int:
                     )
                     if not await _acquire_event_lock(session, event_key):
                         continue
-                    if not await _acquire_event_lock(session, event_key):
-                        continue
-                    if not await _acquire_event_lock(session, event_key):
-                        continue
                     delivered = await session.scalar(
                         select(NotificationDelivery.id).where(
                             NotificationDelivery.user_id == user.id,
@@ -194,6 +190,8 @@ async def dispatch_due_payment_reminders(bot: Bot) -> int:
                     event_key = (
                         f"budget-warning:{budget.id}:{period_start.isoformat()}:80"
                     )
+                    if not await _acquire_event_lock(session, event_key):
+                        continue
                     delivered = await session.scalar(
                         select(NotificationDelivery.id).where(
                             NotificationDelivery.user_id == user.id,
@@ -236,6 +234,8 @@ async def dispatch_due_payment_reminders(bot: Bot) -> int:
                         f"spending-anomaly:{local_today.isoformat()}:"
                         f"{currency}:{category}"
                     )
+                    if not await _acquire_event_lock(session, event_key):
+                        continue
                     delivered = await session.scalar(
                         select(NotificationDelivery.id).where(
                             NotificationDelivery.user_id == user.id,
