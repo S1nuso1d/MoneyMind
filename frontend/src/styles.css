@@ -184,3 +184,8 @@ button, .panel, .metric-card, .balance-card, .account-card, .budget-card {
 }
 
 .recurring-cancel { width: 100%; margin-top: 8px; }
+
+
+/* Budget usage indicator */
+.progress-track .progress-fill { height: 100%; display: block; border-radius: 9px; background: var(--lime); }
+.progress-track .progress-fill.danger { background: #e58f82; }
