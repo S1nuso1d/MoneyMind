@@ -11,8 +11,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_telegram_user
 from app.db.session import get_db_session
-from app.models import Account, Budget, FinancialGoal, GoalContribution, Liability, NotificationPreference, RecurringPayment, Transaction, User
-from app.schemas.planning import BudgetCreate, BudgetRead, BudgetUpdate, ContributionCreate, GoalCreate, GoalRead, LiabilityCreate, NotificationPreferenceUpdate
+from app.models import (
+    Account,
+    Budget,
+    FinancialGoal,
+    GoalContribution,
+    Liability,
+    NotificationPreference,
+    RecurringPayment,
+    Transaction,
+    User,
+)
+from app.schemas.planning import (
+    BudgetCreate,
+    BudgetRead,
+    BudgetUpdate,
+    ContributionCreate,
+    GoalCreate,
+    GoalRead,
+    LiabilityCreate,
+    NotificationPreferenceUpdate,
+)
 
 router = APIRouter(prefix="/planning", tags=["financial planning"])
 CurrentUser = Annotated[User, Depends(get_current_telegram_user)]
