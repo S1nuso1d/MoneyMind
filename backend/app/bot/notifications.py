@@ -230,7 +230,9 @@ async def dispatch_due_payment_reminders(bot: Bot) -> int:
                         logger.info("Duplicate notification claim ignored: %s", event_key)
 
             if preferences.anomaly_alerts:
-                alerts = await collect_spending_anomalies(user, session, local_today)
+                alerts = await collect_spending_anomalies(
+                    user, session, local_today, timezone_name=preferences.timezone
+                )
                 for alert in alerts:
                     category = str(alert["category"])
                     currency = str(alert["currency"])
