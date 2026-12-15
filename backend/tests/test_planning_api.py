@@ -519,6 +519,19 @@ def test_first_due_on_or_after_skips_old_weekly_and_monthly_occurrences():
     ) >= date(2026, 12, 15)
 
 
+def test_cash_flow_skips_old_monthly_occurrences_without_losing_anchor_day():
+    from app.api.routes.planning import first_due_on_or_after
+
+    assert first_due_on_or_after(
+        date(2026, 1, 31),
+        date(2026, 3, 1),
+        "monthly",
+        1,
+        anchor_day=31,
+        anchor_month=1,
+    ) == date(2026, 3, 31)
+
+
 def test_period_bounds_roll_forward_from_original_anchor():
     from app.api.routes.planning import period_bounds
 
