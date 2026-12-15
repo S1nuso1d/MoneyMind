@@ -19,3 +19,10 @@ class AccountDashboardSummary(BaseModel):
 
 class DashboardSummary(BaseModel):
     accounts: list[AccountDashboardSummary]
+
+
+class CategorySpending(BaseModel):
+    account_id: UUID
+    category: str
+    currency: str
+    amount: Decimal
