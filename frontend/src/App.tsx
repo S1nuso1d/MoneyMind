@@ -131,6 +131,8 @@ function App() {
         kind: item.kind,
         icon: item.kind === "income" ? "💸" : "🧾",
         account: accountNames.get(item.account_id) ?? "Счёт",
+        currency: accountCurrencies.get(item.account_id) ?? "RUB",
+        occurredAt: item.occurred_at,
       })));
     } catch (error) {
       setApiError(error instanceof Error ? error.message : "Не удалось применить фильтры.");
