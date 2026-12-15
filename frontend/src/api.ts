@@ -8,6 +8,13 @@ export type ApiTransaction = {
   occurred_at: string;
 };
 
+export type ApiSpendingCategory = {
+  account_id: string;
+  category: string;
+  currency: string;
+  amount: string;
+};
+
 export type CreateAccountPayload = {
   name: string;
   currency: string;
@@ -42,6 +49,7 @@ type CreateTransaction = {
   amount: string;
   category?: string;
   description?: string;
+  occurred_at?: string;
 };
 
 type UpdateTransaction = {
@@ -126,6 +134,10 @@ export const moneyApi = {
   createAccount: (payload: CreateAccountPayload) =>
     request<ApiAccount>("/accounts", { method: "POST", body: JSON.stringify(payload) }),
   getDashboard: () => request<DashboardSummary>("/dashboard/summary"),
+  getSpendingByCategory: (accountId?: string) => {
+    const query = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
+    return request<ApiSpendingCategory[]>(`/dashboard/spending-by-category${query}`);
+  },
   getTransactions: (filters?: TransactionFilters) =>
     request<ApiTransaction[]>(`/transactions?${transactionQuery(filters)}`),
   createTransaction: (payload: CreateTransaction) =>
