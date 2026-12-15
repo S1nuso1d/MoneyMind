@@ -9,6 +9,7 @@ import httpx
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.currency_codes import normalize_currency_code
 from app.models import ExchangeRate
 
 EXCHANGE_RATE_PROVIDER = "open-er-api"
@@ -25,8 +26,13 @@ async def fetch_exchange_rates(
     base: str, symbols: list[str]
 ) -> tuple[str, dict[str, Decimal]]:
     """Fetch units of each quote currency per one base currency unit."""
-    normalized_base = base.strip().upper()
-    requested = sorted({symbol.strip().upper() for symbol in symbols if symbol.strip()})
+    try:
+        normalized_base = normalize_currency_code(base)
+        requested = sorted(
+            {normalize_currency_code(symbol) for symbol in symbols if symbol.strip()}
+        )
+    except ValueError as exc:
+        raise CurrencyRateError("Currency codes must be valid ISO 4217 codes.") from exc
     if not requested:
         return "", {normalized_base: Decimal("1")}
     if normalized_base in requested:
@@ -92,11 +98,14 @@ async def get_cached_exchange_rates(
     now: datetime | None = None,
 ) -> tuple[str, dict[str, Decimal], bool]:
     """Return fresh cached rates, refresh them, or use a bounded stale fallback."""
-    normalized_base = base.strip().upper()
-    requested = sorted(
-        {symbol.strip().upper() for symbol in symbols if symbol.strip()}
-        - {normalized_base}
-    )
+    try:
+        normalized_base = normalize_currency_code(base)
+        requested = sorted(
+            {normalize_currency_code(symbol) for symbol in symbols if symbol.strip()}
+            - {normalized_base}
+        )
+    except ValueError as exc:
+        raise CurrencyRateError("Currency codes must be valid ISO 4217 codes.") from exc
     if not requested:
         return "", {normalized_base: Decimal("1")}, False
 
@@ -243,7 +252,7 @@ def _is_source_stale(updated_at: datetime | None, now: datetime) -> bool:
 
 
 def _source_is_acceptable(updated_at: datetime | None, now: datetime) -> bool:
-    return updated_at is None or _as_utc(updated_at) >= (
+    return updated_at is not None and _as_utc(updated_at) >= (
         now - EXCHANGE_RATE_MAX_STALE_AGE
     )
 
