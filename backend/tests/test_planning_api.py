@@ -125,6 +125,16 @@ def budget(user, **kwargs):
     return SimpleNamespace(**values)
 
 
+def test_local_day_start_utc_respects_timezone_and_daylight_saving():
+    from app.api.routes.planning import local_day_start_utc
+
+    winter = local_day_start_utc(date(2026, 1, 15), "Europe/Amsterdam")
+    summer = local_day_start_utc(date(2026, 7, 15), "Europe/Amsterdam")
+
+    assert winter.isoformat() == "2026-01-14T23:00:00+00:00"
+    assert summer.isoformat() == "2026-07-14T22:00:00+00:00"
+
+
 def test_period_end_handles_weekly_monthly_and_leap_year():
     from app.api.routes.planning import period_end
 
