@@ -45,7 +45,9 @@ class Account(Base):
         nullable=False,
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="RUB", server_default=text("'RUB'"))
+    currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, default="RUB", server_default=text("'RUB'")
+    )
     opening_balance: Mapped[Decimal] = mapped_column(
         Numeric(precision=19, scale=4),
         nullable=False,
