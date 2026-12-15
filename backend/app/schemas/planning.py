@@ -14,7 +14,7 @@ class BudgetCreate(BaseModel):
     account_id: UUID | None = None
     category: str = Field(min_length=1, max_length=80)
     amount: PositiveAmount
-    currency: CurrencyCodeCode
+    currency: CurrencyCode
     period: str = Field(default="monthly", pattern=r"^(weekly|monthly|yearly)$")
     starts_on: date
 
@@ -23,7 +23,7 @@ class BudgetUpdate(BaseModel):
     account_id: UUID | None = None
     category: str | None = Field(default=None, min_length=1, max_length=80)
     amount: PositiveAmount | None = None
-    currency: CurrencyCodeCode | None = None
+    currency: CurrencyCode | None = None
     period: str | None = Field(default=None, pattern=r"^(weekly|monthly|yearly)$")
     starts_on: date | None = None
     is_active: bool | None = None
