@@ -1,12 +1,12 @@
 from calendar import monthrange
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_telegram_user
@@ -35,8 +35,8 @@ async def budget_read(item: Budget, user: User, session: AsyncSession) -> Budget
     end = period_end(item.starts_on, item.period)
     query = select(func.coalesce(func.sum(Transaction.amount), 0)).join(Account, Account.id == Transaction.account_id).where(
         Account.user_id == user.id, Transaction.kind == "expense", Transaction.category == item.category,
-        Account.currency == item.currency, Transaction.occurred_at >= datetime.combine(item.starts_on, datetime.min.time()).astimezone(),
-        Transaction.occurred_at < datetime.combine(end + timedelta(days=1), datetime.min.time()).astimezone(),
+        Account.currency == item.currency, Transaction.occurred_at >= datetime.combine(item.starts_on, datetime.min.time(), tzinfo=UTC),
+        Transaction.occurred_at < datetime.combine(end + timedelta(days=1), datetime.min.time(), tzinfo=UTC),
     )
     if item.account_id is not None:
         query = query.where(Account.id == item.account_id)
@@ -160,7 +160,7 @@ async def net_worth(user: CurrentUser, session: DatabaseSession):
     assets: dict[str, Decimal] = {}
     for account in accounts:
         delta = await session.scalar(select(func.coalesce(func.sum(
-            func.case((Transaction.kind == "income", Transaction.amount), else_=-Transaction.amount)
+            case((Transaction.kind == "income", Transaction.amount), else_=-Transaction.amount)
         ), 0)).where(Transaction.account_id == account.id))
         assets[account.currency] = assets.get(account.currency, ZERO) + account.opening_balance + Decimal(delta or ZERO)
     debts = (await session.execute(select(Liability.currency, func.sum(Liability.amount)).where(
@@ -224,9 +224,9 @@ async def spending_anomalies(user: CurrentUser, session: DatabaseSession):
     recent_start = today - timedelta(days=6)
     baseline_start = today - timedelta(days=34)
     rows = (await session.execute(select(Transaction.category, Account.currency,
-        func.sum(Transaction.amount).filter(Transaction.occurred_at >= datetime.combine(recent_start, datetime.min.time()).astimezone()).label("recent"),
-        func.sum(Transaction.amount).filter(Transaction.occurred_at >= datetime.combine(baseline_start, datetime.min.time()).astimezone(),
-                                             Transaction.occurred_at < datetime.combine(recent_start, datetime.min.time()).astimezone()).label("baseline")
+        func.sum(Transaction.amount).filter(Transaction.occurred_at >= datetime.combine(recent_start, datetime.min.time(), tzinfo=UTC)).label("recent"),
+        func.sum(Transaction.amount).filter(Transaction.occurred_at >= datetime.combine(baseline_start, datetime.min.time(), tzinfo=UTC),
+                                             Transaction.occurred_at < datetime.combine(recent_start, datetime.min.time(), tzinfo=UTC)).label("baseline")
     ).join(Account, Account.id == Transaction.account_id).where(
         Account.user_id == user.id, Transaction.kind == "expense",
         Transaction.occurred_at >= datetime.combine(baseline_start, datetime.min.time()).astimezone()
