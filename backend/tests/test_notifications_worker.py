@@ -114,6 +114,22 @@ async def test_dispatch_sends_and_records_due_payment_reminder(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_dispatch_sends_overdue_payment_reminder_after_worker_downtime(monkeypatch):
+    user, preferences, payment, account = fixture_rows(days_before=1)
+    payment.next_due_date = datetime.now(ZoneInfo(preferences.timezone)).date() - timedelta(days=3)
+    session = FakeSession([[(user, preferences)], [(payment, account)]])
+    monkeypatch.setattr(notifications, "AsyncSessionFactory", lambda: SessionContext(session))
+    bot = FakeBot()
+
+    sent = await notifications.dispatch_due_payment_reminders(bot)
+
+    assert sent == 1
+    assert "просрочен на 3 дн." in bot.messages[0][1]
+    assert "через 1 дн." not in bot.messages[0][1]
+    assert session.added[0].event_key.endswith(payment.next_due_date.isoformat())
+
+
+@pytest.mark.asyncio
 async def test_dispatch_skips_already_delivered_reminder(monkeypatch):
     user, preferences, payment, account = fixture_rows()
     session = FakeSession([[(user, preferences)], [(payment, account)]], delivered=uuid4())
