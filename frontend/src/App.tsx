@@ -53,9 +53,10 @@ function formatDisplayMoney(value: number, sourceCurrency: string, displayCurren
   return converted === null ? "Курс недоступен" : money(converted, displayCurrency);
 }
 
-const currencyFractionDigits = (currency: string) => new Intl.NumberFormat("en-US", {
-  style: "currency", currency,
-}).resolvedOptions().maximumFractionDigits;
+const currencyFractionDigits = (currency: string): number =>
+  new Intl.NumberFormat("en-US", {
+    style: "currency", currency,
+  }).resolvedOptions().maximumFractionDigits ?? 2;
 
 function normalizeCurrencyAmount(raw: string, currency: string, allowZero = false): string {
   const normalized = raw.trim().replace(",", ".");
