@@ -4,7 +4,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.currency import get_conversion_rate
-from app.core.currency_codes import normalize_currency_code, quantize_currency_amount
+from app.core.currency_codes import (
+    normalize_currency_code,
+    quantize_currency_amount,
+    validate_currency_amount,
+)
 from app.models import Account, Transaction, User
 
 
@@ -65,6 +69,7 @@ async def add_transaction(
         raise ValueError("Transaction kind must be income or expense.")
     if not amount.is_finite() or amount <= 0:
         raise ValueError("Amount must be a positive finite number.")
+    validate_currency_amount(amount, account.currency)
 
     transaction = Transaction(
         account_id=account.id,
