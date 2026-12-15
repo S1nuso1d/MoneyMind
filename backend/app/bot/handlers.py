@@ -163,10 +163,9 @@ async def _transaction_handler(message: Message, kind: str) -> None:
         await add_transaction(session, account, kind, amount, category, description)
         display_currency = await get_user_display_currency(session, message.from_user.id)
         await session.commit()
-
-    display_amount = await convert_amount_for_display(
-        amount, account.currency, display_currency
-    )
+        display_amount = await convert_amount_for_display(
+            session, amount, account.currency, display_currency
+        )
     label = "Доход" if kind == "income" else "Расход"
     sign = "+" if kind == "income" else "−"
     if display_amount is None:
@@ -206,10 +205,9 @@ async def balance_handler(message: Message) -> None:
             return
         balance = await calculate_balance(session, account)
         display_currency = await get_user_display_currency(session, message.from_user.id)
-
-    display_balance = await convert_amount_for_display(
-        balance, account.currency, display_currency
-    )
+        display_balance = await convert_amount_for_display(
+            session, balance, account.currency, display_currency
+        )
     if display_balance is None:
         balance_text = f"{balance:.4f} {account.currency}"
         rate_note = "\nКурс конвертации сейчас недоступен."
@@ -234,12 +232,16 @@ async def history_handler(message: Message) -> None:
             return
         transactions = await get_recent_transactions(session, account)
         display_currency = await get_user_display_currency(session, message.from_user.id)
+        rate = (
+            await get_conversion_rate(session, account.currency, display_currency)
+            if transactions
+            else Decimal("1")
+        )
 
     if not transactions:
         await message.answer("Операций пока нет. Добавь первую командой /income или /expense.")
         return
 
-    rate = await get_conversion_rate(account.currency, display_currency)
     lines = ["Последние операции:"]
     for transaction in transactions:
         sign = "+" if transaction.kind == "income" else "−"
@@ -247,7 +249,7 @@ async def history_handler(message: Message) -> None:
         if rate is None:
             amount_text = f"{transaction.amount:.4f} {account.currency}"
         else:
-            converted = transaction.amount / Decimal(str(rate))
+            converted = transaction.amount / rate
             amount_text = f"{converted:.2f} {display_currency}"
         lines.append(f"{sign}{amount_text} · {category}")
     if rate is None:
