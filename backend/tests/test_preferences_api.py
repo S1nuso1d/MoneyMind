@@ -146,11 +146,12 @@ def test_exchange_rates_rejects_invalid_symbols():
     assert response.status_code == 422
 
 
-def test_exchange_rates_normalizes_lowercase_currency_codes():
+def test_exchange_rates_normalizes_lowercase_currency_codes(monkeypatch):
+    monkeypatch.setattr("app.core.currency.httpx.AsyncClient", FakeClient)
     response = client.get("/api/v1/settings/exchange-rates?base=usd&symbols=eur")
     assert response.status_code == 200
     assert response.json()["base"] == "USD"
-    assert response.json()["rates"]["EUR"] == "0.929898"
+    assert response.json()["rates"]["EUR"] == "0.01"
 
 
 @pytest.mark.parametrize(
