@@ -883,6 +883,7 @@ function WealthPlanningPage({ accounts }: { accounts: ApiAccount[] }) {
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState(accounts[0]?.currency ?? "");
   const [dueDate, setDueDate] = useState("");
+  const [editingLiabilityId, setEditingLiabilityId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -906,8 +907,10 @@ function WealthPlanningPage({ accounts }: { accounts: ApiAccount[] }) {
     if (!name.trim() || !Number.isFinite(value) || value < 0 || !currency) return;
     setBusy(true); setError(null);
     try {
-      await moneyApi.createLiability({ name: name.trim(), amount: value.toFixed(2), currency, due_date: dueDate || null });
-      setName(""); setAmount(""); setDueDate(""); await load();
+      const payload = { name: name.trim(), amount: value.toFixed(2), currency, due_date: dueDate || null };
+      if (editingLiabilityId) await moneyApi.updateLiability(editingLiabilityId, payload);
+      else await moneyApi.createLiability(payload);
+      setName(""); setAmount(""); setDueDate(""); setEditingLiabilityId(null); await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось сохранить обязательство."); }
     finally { setBusy(false); }
   };
@@ -951,7 +954,7 @@ function WealthPlanningPage({ accounts }: { accounts: ApiAccount[] }) {
       {anomalies?.alerts.length ? anomalies.alerts.map(item => <div className="info-row" key={item.category + item.currency}><span>{item.category} · {Number(item.increase_percent).toFixed(1)}% выше обычного</span><strong>{money(Number(item.recent_7_days), item.currency)}</strong></div>) : <div className="empty-state">Подтверждённых статистических отклонений пока нет.</div>}
     </section>
     <section className="panel recurring-form">
-      <div className="panel-heading"><div><h3>Обязательства и долги</h3><p>Учитывайте кредиты, займы и другие суммы, которые нужно вернуть.</p></div></div>
+      <div className="panel-heading"><div><h3>{editingLiabilityId ? "Изменить обязательство" : "Обязательства и долги"}</h3><p>Учитывайте кредиты, займы и другие суммы, которые нужно вернуть.</p></div></div>
       <form onSubmit={addLiability}>
         <label className="field-label">Название<input className="text-input" value={name} onChange={event => setName(event.target.value)} maxLength={120} required placeholder="Например, кредит" /></label>
         <div className="recurring-form-grid">
@@ -961,7 +964,7 @@ function WealthPlanningPage({ accounts }: { accounts: ApiAccount[] }) {
         <label className="field-label">Дата платежа (необязательно)<input className="text-input" type="date" value={dueDate} onChange={event => setDueDate(event.target.value)} /></label>
         <button className="button-primary" type="submit" disabled={busy || !accounts.length}>{busy ? "Сохраняем…" : "Добавить регулярную операцию"}</button>
       </form>
-      {liabilities.length ? liabilities.map(item => <div className="info-row" key={item.id}><span>{item.name} · {item.due_date ? new Date(item.due_date + "T00:00:00").toLocaleDateString("ru-RU") : "Без срока"} · {item.is_active ? "Активно" : "Закрыто"}</span><div className="recurring-item-actions"><strong>{money(Number(item.amount), item.currency)}</strong>{item.is_active && <button className="button-secondary" type="button" disabled={busy} onClick={() => void toggleLiability(item.id,false)}>Закрыть</button>}<button className="row-action danger-action" type="button" aria-label="Удалить обязательство" disabled={busy} onClick={() => void removeLiability(item.id)}><Trash2 size={15}/></button></div></div>) : <div className="empty-state">Обязательств пока нет.</div>}
+      {liabilities.length ? liabilities.map(item => <div className="info-row" key={item.id}><span>{item.name} · {item.due_date ? new Date(item.due_date + "T00:00:00").toLocaleDateString("ru-RU") : "Без срока"} · {item.is_active ? "Активно" : "Закрыто"}</span><div className="recurring-item-actions"><strong>{money(Number(item.amount), item.currency)}</strong><button className="button-secondary" type="button" disabled={busy} onClick={() => { setEditingLiabilityId(item.id); setName(item.name); setAmount(item.amount); setCurrency(item.currency); setDueDate(item.due_date ?? ""); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Изменить</button>{item.is_active && <button className="button-secondary" type="button" disabled={busy} onClick={() => void toggleLiability(item.id,false)}>Закрыть</button>}<button className="row-action danger-action" type="button" aria-label="Удалить обязательство" disabled={busy} onClick={() => void removeLiability(item.id)}><Trash2 size={15}/></button></div></div>) : <div className="empty-state">Обязательств пока нет.</div>}
     </section>
     {preferences && <section className="panel settings-list">
       <div className="panel-heading"><div><h3>Уведомления</h3><p>Настройки сохраняются в профиле. Бот проверяет сроки платежей, достижение 80% бюджета и статистически необычный рост расходов каждые 5 минут.</p></div></div>
