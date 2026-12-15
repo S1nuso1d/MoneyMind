@@ -57,16 +57,17 @@ export type ApiPreferences = { display_currency: string };
 export type ApiExchangeRates = { base: string; date: string; rates: Record<string, number> };
 export type ApiRecurringPayment = {
   id: string; account_id: string; account_name: string; currency: string; name: string;
-  amount: string; category: string | null; frequency: "weekly" | "monthly" | "yearly";
+  amount: string; category: string | null; kind: "income" | "expense"; frequency: "weekly" | "monthly" | "yearly";
   interval: number; next_due_date: string; timezone: string; is_active: boolean;
 };
 export type ApiRecurringForecast = {
   days: number;
-  items: { recurring_payment_id: string; name: string; amount: string; currency: string; due_date: string; overdue: boolean }[];
+  items: { recurring_payment_id: string; name: string; kind: "income" | "expense"; amount: string; currency: string; due_date: string; overdue: boolean }[];
   totals: { currency: string; amount: string }[];
 };
 export type CreateRecurringPaymentPayload = {
   account_id: string; name: string; amount: string; category: string | null;
+  kind: "income" | "expense";
   frequency: "weekly" | "monthly" | "yearly"; interval: number; next_due_date: string; timezone: string;
 };
 
