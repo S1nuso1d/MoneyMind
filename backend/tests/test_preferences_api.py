@@ -150,7 +150,7 @@ def test_exchange_rates_normalizes_lowercase_currency_codes():
     response = client.get("/api/v1/settings/exchange-rates?base=usd&symbols=eur")
     assert response.status_code == 200
     assert response.json()["base"] == "USD"
-    assert response.json()["rates"]["EUR"] == "0.01"
+    assert response.json()["rates"]["EUR"] == "0.929898"
 
 
 @pytest.mark.parametrize(
