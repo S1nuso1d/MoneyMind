@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from email.utils import parsedate_to_datetime
+from typing import Iterable
 
 import httpx
 from sqlalchemy import select
@@ -10,15 +11,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ExchangeRate
 
+EXCHANGE_RATE_PROVIDER = "open-er-api"
+EXCHANGE_RATE_CACHE_TTL = timedelta(hours=6)
+EXCHANGE_RATE_MAX_STALE_AGE = timedelta(hours=72)
+
 
 class CurrencyRateError(RuntimeError):
-    """Raised when a current exchange rate cannot be retrieved."""
+    """Raised when an exchange rate cannot be retrieved or validated."""
 
 
 async def fetch_exchange_rates(
     base: str, symbols: list[str]
 ) -> tuple[str, dict[str, Decimal]]:
-    """Fetch units of each symbol per one base unit without binary-float arithmetic."""
+    """Fetch units of each quote currency per one base currency unit."""
     normalized_base = base.strip().upper()
     requested = sorted({symbol.strip().upper() for symbol in symbols if symbol.strip()})
     if not requested:
@@ -66,32 +71,6 @@ async def fetch_exchange_rates(
     return str(payload.get("time_last_update_utc", "")), rates
 
 
-async def get_conversion_rate(source: str, target: str) -> Decimal | None:
-    """Return units of source currency per one target currency."""
-    normalized_source = source.strip().upper()
-    normalized_target = target.strip().upper()
-    if normalized_source == normalized_target:
-        return Decimal("1")
-    try:
-        _, rates = await fetch_exchange_rates(normalized_target, [normalized_source])
-    except CurrencyRateError:
-        return None
-    return rates.get(normalized_source)
-
-
-from datetime import UTC, datetime, timedelta
-from email.utils import parsedate_to_datetime
-
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.models import ExchangeRate
-
-EXCHANGE_RATE_PROVIDER = "open-er-api"
-EXCHANGE_RATE_CACHE_TTL = timedelta(hours=6)
-EXCHANGE_RATE_MAX_STALE_AGE = timedelta(hours=72)
-
-
 def parse_provider_timestamp(value: str) -> datetime | None:
     if not value:
         return None
@@ -120,7 +99,7 @@ async def get_cached_exchange_rates(
     if not requested:
         return "", {normalized_base: Decimal("1")}, False
 
-    current_time = now or datetime.now(UTC)
+    current_time = _as_utc(now or datetime.now(UTC))
     statement = (
         select(ExchangeRate)
         .where(
@@ -144,7 +123,10 @@ async def get_cached_exchange_rates(
     if cache_is_fresh:
         return (
             _cached_rate_date(latest.values()),
-            {**{code: row.rate for code, row in latest.items()}, normalized_base: Decimal("1")},
+            {
+                **{code: row.rate for code, row in latest.items()},
+                normalized_base: Decimal("1"),
+            },
             False,
         )
 
@@ -179,9 +161,25 @@ async def get_cached_exchange_rates(
             raise
         return (
             _cached_rate_date(latest.values()),
-            {**{code: row.rate for code, row in latest.items()}, normalized_base: Decimal("1")},
+            {
+                **{code: row.rate for code, row in latest.items()},
+                normalized_base: Decimal("1"),
+            },
             True,
         )
+
+
+async def get_conversion_rate(source: str, target: str) -> Decimal | None:
+    """Return units of source currency per one target currency unit."""
+    normalized_source = source.strip().upper()
+    normalized_target = target.strip().upper()
+    if normalized_source == normalized_target:
+        return Decimal("1")
+    try:
+        _, rates = await fetch_exchange_rates(normalized_target, [normalized_source])
+    except CurrencyRateError:
+        return None
+    return rates.get(normalized_source)
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -190,9 +188,9 @@ def _as_utc(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
-def _cached_rate_date(rows) -> str:
+def _cached_rate_date(rows: Iterable[ExchangeRate]) -> str:
     timestamps = [row.provider_updated_at for row in rows if row.provider_updated_at]
     if timestamps:
-        return max(timestamps).isoformat()
+        return max(_as_utc(value) for value in timestamps).isoformat()
     fetched = max(_as_utc(row.fetched_at) for row in rows)
     return fetched.isoformat()
