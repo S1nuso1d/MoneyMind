@@ -149,10 +149,21 @@ async def create_goal(payload: GoalCreate, user: CurrentUser, session: DatabaseS
 
 @router.post("/goals/{goal_id}/contributions", response_model=GoalRead, status_code=status.HTTP_201_CREATED)
 async def contribute_to_goal(goal_id: UUID, payload: ContributionCreate, user: CurrentUser, session: DatabaseSession):
-    goal = await session.scalar(select(FinancialGoal).where(FinancialGoal.id == goal_id, FinancialGoal.user_id == user.id))
+    goal = await session.scalar(
+        select(FinancialGoal)
+        .where(FinancialGoal.id == goal_id, FinancialGoal.user_id == user.id)
+        .with_for_update()
+    )
     if goal is None:
         raise HTTPException(404, "Goal not found.")
-    current = Decimal(await session.scalar(select(func.coalesce(func.sum(GoalContribution.amount), 0)).where(GoalContribution.goal_id == goal.id)) or ZERO)
+    current = Decimal(
+        await session.scalar(
+            select(func.coalesce(func.sum(GoalContribution.amount), 0)).where(
+                GoalContribution.goal_id == goal.id
+            )
+        )
+        or ZERO
+    )
     if current + payload.amount > goal.target_amount:
         raise HTTPException(422, "Contribution exceeds the remaining goal amount.")
     session.add(GoalContribution(goal_id=goal.id, user_id=user.id, **payload.model_dump()))
@@ -248,7 +259,9 @@ async def spending_anomalies(user: CurrentUser, session: DatabaseSession):
                                              Transaction.occurred_at < datetime.combine(recent_start, datetime.min.time(), tzinfo=UTC)).label("baseline")
     ).join(Account, Account.id == Transaction.account_id).where(
         Account.user_id == user.id, Transaction.kind == "expense",
-        Transaction.occurred_at >= datetime.combine(baseline_start, datetime.min.time()).astimezone()
+        Transaction.occurred_at >= datetime.combine(
+            baseline_start, datetime.min.time(), tzinfo=UTC
+        )
     ).group_by(Transaction.category, Account.currency))).all()
     alerts = []
     for category, currency, recent, baseline in rows:
