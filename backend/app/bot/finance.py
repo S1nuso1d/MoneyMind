@@ -115,15 +115,19 @@ async def get_user_display_currency(
 
 
 async def convert_amount_for_display(
+    session: AsyncSession,
     amount: Decimal,
     source_currency: str,
     display_currency: str,
 ) -> Decimal | None:
-    """Convert an amount for display without changing its stored account currency."""
-    rate = await get_conversion_rate(source_currency, display_currency)
+    """Convert for display using the shared persistent cache, never changing stored money."""
+    if source_currency.strip().upper() == display_currency.strip().upper():
+        return amount
+
+    rate = await get_conversion_rate(session, source_currency, display_currency)
     if rate is None:
         return None
-    return (amount / Decimal(str(rate))).quantize(
+    return (amount / rate).quantize(
         Decimal("0.0001"),
         rounding=ROUND_HALF_UP,
     )
