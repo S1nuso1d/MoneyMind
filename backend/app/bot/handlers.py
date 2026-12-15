@@ -16,6 +16,7 @@ from app.bot.finance import (
 from app.bot.users import get_or_create_user
 from app.core.config import settings
 from app.core.currency import get_conversion_rate
+from app.core.currency_codes import format_currency_amount
 from app.db.session import AsyncSessionFactory
 
 router = Router(name="moneymind")
@@ -169,10 +170,10 @@ async def _transaction_handler(message: Message, kind: str) -> None:
     label = "Доход" if kind == "income" else "Расход"
     sign = "+" if kind == "income" else "−"
     if display_amount is None:
-        amount_text = f"{amount:.4f} {account.currency}"
+        amount_text = format_currency_amount(amount, account.currency)
         rate_note = "\nКурс конвертации сейчас недоступен."
     else:
-        amount_text = f"{display_amount:.2f} {display_currency}"
+        amount_text = format_currency_amount(display_amount, display_currency)
         rate_note = ""
     await message.answer(
         f"{label} сохранён: {sign}{amount_text}{rate_note}\n"
@@ -209,10 +210,10 @@ async def balance_handler(message: Message) -> None:
             session, balance, account.currency, display_currency
         )
     if display_balance is None:
-        balance_text = f"{balance:.4f} {account.currency}"
+        balance_text = format_currency_amount(balance, account.currency)
         rate_note = "\nКурс конвертации сейчас недоступен."
     else:
-        balance_text = f"{display_balance:.2f} {display_currency}"
+        balance_text = format_currency_amount(display_balance, display_currency)
         rate_note = ""
     await message.answer(
         f"Баланс «{account.name}»: {balance_text}{rate_note}"
@@ -247,10 +248,10 @@ async def history_handler(message: Message) -> None:
         sign = "+" if transaction.kind == "income" else "−"
         category = transaction.category or "Без категории"
         if rate is None:
-            amount_text = f"{transaction.amount:.4f} {account.currency}"
+            amount_text = format_currency_amount(transaction.amount, account.currency)
         else:
             converted = transaction.amount / Decimal(str(rate))
-            amount_text = f"{converted:.2f} {display_currency}"
+            amount_text = format_currency_amount(converted, display_currency)
         lines.append(f"{sign}{amount_text} · {category}")
     if rate is None:
         lines.append("Курс конвертации сейчас недоступен.")
