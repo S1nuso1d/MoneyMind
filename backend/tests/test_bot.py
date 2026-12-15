@@ -80,6 +80,8 @@ async def test_run_bot_requires_token(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_run_bot_starts_polling_and_closes_session(monkeypatch: pytest.MonkeyPatch) -> None:
     close = AsyncMock()
     start_polling = AsyncMock()
+    set_chat_menu_button = AsyncMock()
+    set_my_commands = AsyncMock()
     fake_bot = SimpleNamespace(session=SimpleNamespace(close=close))
     fake_dispatcher = SimpleNamespace(start_polling=start_polling)
 
@@ -87,13 +89,18 @@ async def test_run_bot_starts_polling_and_closes_session(monkeypatch: pytest.Mon
         def __init__(self, *, token: str) -> None:
             assert token == "123456:TEST_TOKEN"
             self.session = fake_bot.session
+            self.set_chat_menu_button = set_chat_menu_button
+            self.set_my_commands = set_my_commands
 
     monkeypatch.setattr(main.settings, "telegram_bot_token", SecretStr("123456:TEST_TOKEN"))
+    monkeypatch.setattr(main.settings, "telegram_webapp_url", None)
     monkeypatch.setattr(main, "Bot", FakeBot)
     monkeypatch.setattr(main, "create_dispatcher", lambda: fake_dispatcher)
 
     await run_bot()
 
+    set_chat_menu_button.assert_awaited_once()
+    set_my_commands.assert_awaited_once()
     start_polling.assert_awaited_once()
     close.assert_awaited_once()
 
