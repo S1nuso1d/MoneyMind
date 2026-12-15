@@ -10,7 +10,7 @@ import {
   Cell, Pie, PieChart, ResponsiveContainer, Tooltip,
 } from "recharts";
 
-type Page = "overview" | "transactions" | "accounts" | "recurring" | "budgets" | "analytics" | "settings";
+type Page = "overview" | "transactions" | "accounts" | "recurring" | "budgets" | "goals" | "analytics" | "settings";
 type Kind = "income" | "expense";
 type Transaction = {
   id: string;
@@ -32,6 +32,7 @@ const navItems: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "accounts", label: "Счета", icon: Wallet },
   { id: "recurring", label: "Регулярные платежи", icon: CalendarDays },
   { id: "budgets", label: "Бюджеты", icon: Target },
+  { id: "goals", label: "Финансовые цели", icon: Target },
   { id: "analytics", label: "Аналитика", icon: Activity },
 ];
 
@@ -310,6 +311,7 @@ function App() {
               {page === "accounts" && <Accounts accounts={accounts} summaries={dashboard?.accounts ?? []} displayCurrency={displayCurrency} rates={exchangeRates} />}
               {page === "recurring" && <RecurringPaymentsPage payments={recurringPayments} forecast={recurringForecast} accounts={accounts} displayCurrency={displayCurrency} rates={exchangeRates} onCreate={async (payload) => { await moneyApi.createRecurringPayment(payload); await refreshData(); }} onUpdate={async (id, payload) => { await moneyApi.updateRecurringPayment(id, payload); await refreshData(); }} onToggle={async (item) => { await moneyApi.updateRecurringPayment(item.id, { is_active: !item.is_active }); await refreshData(); }} onPay={async (item) => { await moneyApi.markRecurringPaymentPaid(item.id); await refreshData(); }} onDelete={async (item) => { if (window.confirm(`Удалить регулярный платёж «${item.name}»?`)) { await moneyApi.deleteRecurringPayment(item.id); await refreshData(); } }} />}
               {page === "budgets" && <Budgets accounts={accounts} onChanged={refreshData} />}
+              {page === "goals" && <FinancialGoals accounts={accounts} />}
               {page === "analytics" && <Analytics summary={dashboard} displayCurrency={displayCurrency} rates={exchangeRates} />}
               {page === "settings" && <SettingsPage accounts={accounts} displayCurrency={displayCurrency} rateDate={rateDate} rateError={rateError} onSave={async (currency) => { await moneyApi.updatePreferences(currency); await refreshData(); }} />}
             </>
@@ -745,3 +747,121 @@ function RecurringPaymentsPage({ payments, forecast, accounts, displayCurrency, 
 }
 
 export default App;
+
+
+function FinancialGoals({ accounts }: { accounts: ApiAccount[] }) {
+  const [goals, setGoals] = useState<Awaited<ReturnType<typeof moneyApi.getGoals>>>([]);
+  const [contributions, setContributions] = useState<Record<string, Awaited<ReturnType<typeof moneyApi.getGoalContributions>>>>({});
+  const [name, setName] = useState("");
+  const [target, setTarget] = useState("");
+  const [currency, setCurrency] = useState(accounts[0]?.currency ?? "");
+  const [dueDate, setDueDate] = useState("");
+  const [selectedGoal, setSelectedGoal] = useState("");
+  const [contributionAmount, setContributionAmount] = useState("");
+  const [contributionDate, setContributionDate] = useState(new Date().toISOString().slice(0, 10));
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async () => {
+    try {
+      const rows = await moneyApi.getGoals();
+      setGoals(rows);
+      if (rows.length && !rows.some(goal => goal.id === selectedGoal)) setSelectedGoal(rows[0].id);
+      if (!rows.length) setSelectedGoal("");
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось загрузить финансовые цели.");
+    }
+  };
+  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    if (!selectedGoal) return;
+    moneyApi.getGoalContributions(selectedGoal)
+      .then(rows => setContributions(current => ({ ...current, [selectedGoal]: rows })))
+      .catch(cause => setError(cause instanceof Error ? cause.message : "Не удалось загрузить историю пополнений."));
+  }, [selectedGoal]);
+
+  const create = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const value = Number(target.replace(",", "."));
+    if (!name.trim() || !Number.isFinite(value) || value <= 0 || !currency) return;
+    setBusy(true); setError(null);
+    try {
+      const goal = await moneyApi.createGoal({ name: name.trim(), target_amount: value.toFixed(2), currency, due_date: dueDate || null });
+      setName(""); setTarget(""); setDueDate("");
+      await load();
+      setSelectedGoal(goal.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось создать цель.");
+    } finally { setBusy(false); }
+  };
+  const contribute = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const value = Number(contributionAmount.replace(",", "."));
+    if (!selectedGoal || !Number.isFinite(value) || value <= 0 || !contributionDate) return;
+    setBusy(true); setError(null);
+    try {
+      await moneyApi.contributeGoal(selectedGoal, { amount: value.toFixed(2), contributed_on: contributionDate, note: note.trim() || null });
+      setContributionAmount(""); setNote("");
+      const [rows, history] = await Promise.all([moneyApi.getGoals(), moneyApi.getGoalContributions(selectedGoal)]);
+      setGoals(rows); setContributions(current => ({ ...current, [selectedGoal]: history }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось внести пополнение.");
+    } finally { setBusy(false); }
+  };
+  const remove = async (id: string) => {
+    if (!window.confirm("Удалить финансовую цель вместе с историей пополнений?")) return;
+    setBusy(true);
+    try {
+      await moneyApi.deleteGoal(id);
+      setContributions(current => { const next = { ...current }; delete next[id]; return next; });
+      await load();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось удалить цель."); }
+    finally { setBusy(false); }
+  };
+
+  return <>
+    <PageHeading eyebrow="ФИНАНСОВОЕ ПЛАНИРОВАНИЕ" title="Финансовые цели" description="Создавайте цели накоплений, фиксируйте каждое пополнение и отслеживайте необходимый темп." />
+    <form className="panel recurring-form" onSubmit={create}>
+      <div className="panel-heading"><div><h3>Новая цель</h3><p>Цель хранится в одной валюте; суммы разных валют не складываются.</p></div></div>
+      <label className="field-label">Название<input className="text-input" value={name} onChange={event => setName(event.target.value)} maxLength={120} placeholder="Например, резервный фонд" required /></label>
+      <div className="recurring-form-grid">
+        <label className="field-label">Целевая сумма<input className="text-input" type="number" min="0.01" step="0.01" value={target} onChange={event => setTarget(event.target.value)} required /></label>
+        <label className="field-label">Валюта<select className="text-input" value={currency} onChange={event => setCurrency(event.target.value)} required>{[...new Set(accounts.map(account => account.currency))].map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+      </div>
+      <label className="field-label">Желаемая дата достижения<input className="text-input" type="date" value={dueDate} onChange={event => setDueDate(event.target.value)} /></label>
+      {error && <p className="setup-error">{error}</p>}
+      <button className="button-primary" type="submit" disabled={busy || !accounts.length}>{busy ? "Сохраняем…" : "Создать цель"}</button>
+    </form>
+    <section className="panel recurring-list">
+      <div className="panel-heading"><div><h3>Ваши цели</h3><p>Прогресс основан на истории фактических пополнений.</p></div></div>
+      {goals.length ? goals.map(goal => {
+        const progress = Math.min(100, Number(goal.current_amount) / Number(goal.target_amount) * 100);
+        return <article className="recurring-item" key={goal.id}>
+          <div className="recurring-item-main">
+            <strong>{goal.name}</strong>
+            <span>{money(Number(goal.current_amount), goal.currency)} из {money(Number(goal.target_amount), goal.currency)}</span>
+            <div className="progress-track"><div className="progress-fill" style={{ width: `${progress}%` }} /></div>
+            <small>{progress.toFixed(1)}% · {goal.is_completed ? "Цель достигнута" : goal.monthly_required ? `Рекомендуемый взнос: ${money(Number(goal.monthly_required), goal.currency)} в месяц` : goal.due_date ? "Срок прошёл или цель не требует ежемесячного расчёта" : "Срок достижения не задан"}{goal.due_date ? ` · до ${new Date(goal.due_date + "T00:00:00").toLocaleDateString("ru-RU")}` : ""}</small>
+          </div>
+          <div className="recurring-item-actions"><button type="button" className="button-secondary" onClick={() => setSelectedGoal(goal.id)}>Пополнить</button><button type="button" className="row-action danger-action" aria-label="Удалить цель" onClick={() => void remove(goal.id)}><Trash2 size={15} /></button></div>
+        </article>;
+      }) : <div className="empty-state">Целей пока нет. Создайте первую цель накоплений.</div>}
+    </section>
+    {selectedGoal && goals.some(goal => goal.id === selectedGoal) && <section className="panel recurring-form">
+      <div className="panel-heading"><div><h3>Пополнение цели</h3><p>{goals.find(goal => goal.id === selectedGoal)?.name}</p></div></div>
+      <form onSubmit={contribute}>
+        <label className="field-label">Сумма пополнения<input className="text-input" type="number" min="0.01" step="0.01" value={contributionAmount} onChange={event => setContributionAmount(event.target.value)} required /></label>
+        <div className="recurring-form-grid">
+          <label className="field-label">Дата<input className="text-input" type="date" value={contributionDate} onChange={event => setContributionDate(event.target.value)} required /></label>
+          <label className="field-label">Комментарий<input className="text-input" value={note} onChange={event => setNote(event.target.value)} maxLength={250} placeholder="Необязательно" /></label>
+        </div>
+        {error && <p className="setup-error">{error}</p>}
+        <button className="button-primary" type="submit" disabled={busy || goals.find(goal => goal.id === selectedGoal)?.is_completed}>{busy ? "Сохраняем…" : "Добавить пополнение"}</button>
+      </form>
+      <div className="panel-heading"><div><h3>История пополнений</h3><p>Все записи привязаны к выбранной цели.</p></div></div>
+      {(contributions[selectedGoal] ?? []).length ? contributions[selectedGoal].map(item => <div className="info-row" key={item.id}><span>{new Date(item.contributed_on + "T00:00:00").toLocaleDateString("ru-RU")} · {item.note || "Пополнение"}</span><strong className="positive">+{money(Number(item.amount), goals.find(goal => goal.id === selectedGoal)?.currency)}</strong></div>) : <div className="empty-state">Пополнений пока нет.</div>}
+    </section>}
+  </>;
+}
