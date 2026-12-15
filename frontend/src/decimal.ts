@@ -1,17 +1,22 @@
 export type DecimalValue = string | number | bigint;
 
-type ParsedDecimal = { coefficient: bigint; scale: number };
+type ParsedDecimal = {
+  coefficient: bigint;
+  scale: number;
+};
 
 function parseDecimal(value: DecimalValue): ParsedDecimal {
+  const raw = String(value).trim();
   if (!/^[+-]?\d+(?:\.\d+)?$/.test(raw)) {
-  if (!/^[+-]?\d+(?:\\.\d+)?$/.test(raw)) {
-    throw new Error(`Invalid decimal value: ${raw}`);
+    throw new Error("Invalid decimal value.");
   }
+
   const negative = raw.startsWith("-");
   const unsigned = raw.replace(/^[+-]/, "");
   const [whole, fraction = ""] = unsigned.split(".");
-  const digits = `${whole}${fraction}`.replace(/^0+(?=\d)/, "");
+  const digits = (whole + fraction).replace(/^0+(?=\d)/, "");
   const coefficient = BigInt(digits || "0") * (negative ? -1n : 1n);
+
   return normalize({ coefficient, scale: fraction.length });
 }
 
@@ -39,9 +44,13 @@ function formatDecimal(value: ParsedDecimal): string {
   const digits = (negative ? -normalized.coefficient : normalized.coefficient)
     .toString()
     .padStart(normalized.scale + 1, "0");
-  if (normalized.scale === 0) return `${negative ? "-" : ""}${digits}`;
+
+  if (normalized.scale === 0) {
+    return (negative ? "-" : "") + digits;
+  }
+
   const split = digits.length - normalized.scale;
-  return `${negative ? "-" : ""}${digits.slice(0, split)}.${digits.slice(split)}`;
+  return (negative ? "-" : "") + digits.slice(0, split) + "." + digits.slice(split);
 }
 
 export function decimalAdd(left: DecimalValue, right: DecimalValue): string {
@@ -67,21 +76,34 @@ export function decimalDivide(
   if (!Number.isInteger(outputScale) || outputScale < 0 || outputScale > 24) {
     throw new Error("Invalid decimal output scale.");
   }
+
   const left = parseDecimal(dividend);
   const right = parseDecimal(divisor);
-  if (right.coefficient === 0n) throw new Error("Division by zero.");
+  if (right.coefficient === 0n) {
+    throw new Error("Division by zero.");
+  }
+
   const numerator = left.coefficient * 10n ** BigInt(right.scale + outputScale);
   const denominator = right.coefficient * 10n ** BigInt(left.scale);
   const quotient = numerator / denominator;
   const remainder = numerator % denominator;
-  const rounded = (remainder < 0n ? -remainder : remainder) * 2n >=
-    (denominator < 0n ? -denominator : denominator)
-    ? quotient + ((numerator < 0n) !== (denominator < 0n) ? -1n : 1n)
-    : quotient;
+  const absoluteRemainder = remainder < 0n ? -remainder : remainder;
+  const absoluteDenominator = denominator < 0n ? -denominator : denominator;
+  const hasRemainder = absoluteRemainder * 2n >= absoluteDenominator;
+  const isNegative = (numerator < 0n) !== (denominator < 0n);
+  const rounded = hasRemainder ? quotient + (isNegative ? -1n : 1n) : quotient;
+
   return formatDecimal({ coefficient: rounded, scale: outputScale });
 }
 
-export function decimalMultiply(left: DecimalValue, right: DecimalValue): string {
+export function decimalPercent(part: DecimalValue, total: DecimalValue): string {
+  if (decimalCompare(total, "0") <= 0) {
+    return "0";
+  }
+  return decimalDivide(decimalMultiply(part, "100"), total, 4);
+}
+
+function decimalMultiply(left: DecimalValue, right: DecimalValue): string {
   const a = parseDecimal(left);
   const b = parseDecimal(right);
   return formatDecimal({
@@ -94,23 +116,21 @@ export function decimalToNumber(value: DecimalValue): number {
   return Number(formatDecimal(parseDecimal(value)));
 }
 
-export function decimalPercent(part: DecimalValue, total: DecimalValue): string {
-  if (decimalCompare(total, "0") <= 0) return "0";
-  return decimalMultiply(decimalDivide(decimalMultiply(part, "100"), total, 4), "1");
-}
-
 export function formatMoney(value: DecimalValue, currency: string): string {
   const digits = new Intl.NumberFormat("en-US", {
     style: "currency",
     currency,
   }).resolvedOptions().maximumFractionDigits ?? 2;
-  const rounded = decimalDivide(value, "1", digits);
-  const parsed = parseDecimal(rounded);
-  const negative = parsed.coefficient < 0n;
-  const scaledCoefficient = parsed.coefficient * 10n ** BigInt(digits - parsed.scale);
+
+  const rounded = parseDecimal(decimalDivide(value, "1", digits));
+  const negative = rounded.coefficient < 0n;
+  const scaledCoefficient =
+    rounded.coefficient * 10n ** BigInt(digits - rounded.scale);
   const absolute = negative ? -scaledCoefficient : scaledCoefficient;
   const fixed = absolute.toString().padStart(digits + 1, "0");
-  const fraction = digits ? fixed.slice(-digits) : "";
+  const whole = digits > 0 ? fixed.slice(0, -digits) : fixed;
+  const fraction = digits > 0 ? fixed.slice(-digits) : "";
+
   const locale = new Intl.NumberFormat("ru-RU", {
     style: "currency",
     currency,
@@ -121,11 +141,10 @@ export function formatMoney(value: DecimalValue, currency: string): string {
     useGrouping: true,
     maximumFractionDigits: 0,
   }).format(BigInt(whole || "0"));
-  const parts = locale.formatToParts(negative ? -1 : 1);
-  return parts.map((part) => {
+
+  return locale.formatToParts(negative ? -1 : 1).map((part) => {
     if (part.type === "integer") return integer;
     if (part.type === "fraction") return fraction;
-    if (part.type === "decimal" && digits === 0) return "";
     if (part.type === "minusSign") return negative ? part.value : "";
     if (part.type === "plusSign") return "";
     return part.value;
