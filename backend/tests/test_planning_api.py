@@ -451,3 +451,18 @@ def test_anomalies_do_not_flag_small_or_normal_changes(user):
         clear()
     assert response.status_code == 200
     assert response.json()["alerts"] == []
+
+
+def test_period_bounds_roll_forward_from_original_anchor():
+    from app.api.routes.planning import period_bounds
+
+    anchor = date(2026, 1, 31)
+    assert period_bounds(anchor, "monthly", date(2026, 2, 28)) == (
+        date(2026, 2, 28), date(2026, 3, 30)
+    )
+    assert period_bounds(anchor, "monthly", date(2026, 3, 31)) == (
+        date(2026, 3, 31), date(2026, 4, 29)
+    )
+    assert period_bounds(date(2024, 2, 29), "yearly", date(2025, 2, 28)) == (
+        date(2025, 2, 28), date(2026, 2, 27)
+    )
