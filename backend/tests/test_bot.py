@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import SecretStr
+from sqlalchemy.dialects.postgresql import dialect as postgres_dialect
 
 from app.bot import handlers, main
 from app.bot.handlers import help_handler, router, start_handler
@@ -141,9 +142,7 @@ async def test_get_or_create_user_initializes_notification_preferences() -> None
     assert session.execute.await_count == 2
     preference_insert = session.execute.await_args_list[1].args[0]
     assert "notification_preferences" in str(preference_insert)
-    assert "ON CONFLICT" in str(preference_insert.compile(dialect=__import__(
-        "sqlalchemy.dialects.postgresql", fromlist=["dialect"]
-    ).dialect()))
+    assert "ON CONFLICT" in str(preference_insert.compile(dialect=postgres_dialect()))
 
 
 @pytest.mark.asyncio
