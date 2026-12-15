@@ -50,7 +50,7 @@ async def test_fetch_exchange_rates_returns_requested_rates(monkeypatch):
     monkeypatch.setattr("app.core.currency.httpx.AsyncClient", FakeClient)
     updated_at, rates = await fetch_exchange_rates("RUB", ["EUR", "USD"])
     assert updated_at.startswith("Tue, 15 Dec")
-    assert rates == {"EUR": 0.01, "USD": 0.011, "RUB": 1.0}
+    assert rates == {"EUR": Decimal("0.01"), "USD": Decimal("0.011"), "RUB": Decimal("1")}
 
 
 @pytest.mark.asyncio
