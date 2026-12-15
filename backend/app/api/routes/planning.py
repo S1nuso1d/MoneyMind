@@ -265,9 +265,22 @@ async def net_worth(user: CurrentUser, session: DatabaseSession):
     accounts = (await session.execute(select(Account).where(Account.user_id == user.id))).scalars().all()
     assets: dict[str, Decimal] = {}
     for account in accounts:
-        delta = await session.scalar(select(func.coalesce(func.sum(
-            case((Transaction.kind == "income", Transaction.amount), else_=-Transaction.amount)
-        ), 0)).where(Transaction.account_id == account.id))
+        delta = await session.scalar(
+            select(
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (Transaction.kind == "income", Transaction.amount),
+                            else_=-Transaction.amount,
+                        )
+                    ),
+                    0,
+                )
+            ).where(
+                Transaction.account_id == account.id,
+                Transaction.occurred_at <= datetime.now(UTC),
+            )
+        )
         assets[account.currency] = assets.get(account.currency, ZERO) + account.opening_balance + Decimal(delta or ZERO)
     debts = (await session.execute(select(Liability.currency, func.sum(Liability.amount)).where(
         Liability.user_id == user.id, Liability.is_active.is_(True)
@@ -375,7 +388,10 @@ async def cash_flow(
                     ),
                     0,
                 )
-            ).where(Transaction.account_id == account.id)
+            ).where(
+                Transaction.account_id == account.id,
+                Transaction.occurred_at <= datetime.now(UTC),
+            )
         )
         current_balances[account.id] = account.opening_balance + Decimal(delta or ZERO)
 
