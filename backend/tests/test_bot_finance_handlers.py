@@ -441,5 +441,5 @@ async def test_history_handler_falls_back_when_exchange_rate_is_unavailable(
 
     await handlers.history_handler(msg)
 
-    assert "−10.0000 EUR" in msg.answer.await_args.args[0]
+    assert "−10.00 EUR" in msg.answer.await_args.args[0]
     assert "Курс конвертации сейчас недоступен" in msg.answer.await_args.args[0]
