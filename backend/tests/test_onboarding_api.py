@@ -66,7 +66,10 @@ def test_complete_onboarding_persists_timestamp() -> None:
 
     assert response.status_code == 200
     assert response.json()["completed"] is True
-    assert datetime.fromisoformat(response.json()["completed_at"].replace("Z", "+00:00")).tzinfo is not None
+    completed_at = datetime.fromisoformat(
+        response.json()["completed_at"].replace("Z", "+00:00")
+    )
+    assert completed_at.tzinfo is not None
     assert session.committed is True
     assert session.refreshed is user
 
