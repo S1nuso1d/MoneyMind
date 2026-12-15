@@ -3,7 +3,7 @@ export type DecimalValue = string | number | bigint;
 type ParsedDecimal = { coefficient: bigint; scale: number };
 
 function parseDecimal(value: DecimalValue): ParsedDecimal {
-  const raw = String(value).trim();
+  if (!/^[+-]?\d+(?:\.\d+)?$/.test(raw)) {
   if (!/^[+-]?\d+(?:\\.\d+)?$/.test(raw)) {
     throw new Error(`Invalid decimal value: ${raw}`);
   }
@@ -107,9 +107,9 @@ export function formatMoney(value: DecimalValue, currency: string): string {
   const rounded = decimalDivide(value, "1", digits);
   const parsed = parseDecimal(rounded);
   const negative = parsed.coefficient < 0n;
-  const absolute = negative ? -parsed.coefficient : parsed.coefficient;
+  const scaledCoefficient = parsed.coefficient * 10n ** BigInt(digits - parsed.scale);
+  const absolute = negative ? -scaledCoefficient : scaledCoefficient;
   const fixed = absolute.toString().padStart(digits + 1, "0");
-  const whole = digits ? fixed.slice(0, -digits) : fixed;
   const fraction = digits ? fixed.slice(-digits) : "";
   const locale = new Intl.NumberFormat("ru-RU", {
     style: "currency",
