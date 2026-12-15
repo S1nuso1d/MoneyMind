@@ -62,6 +62,22 @@ def period_end(start: date, period: str) -> date:
     return add_months(start, 1) - timedelta(days=1)
 
 
+def first_due_on_or_after(due: date, today: date, frequency: str, interval: int) -> date:
+    """Skip elapsed recurring occurrences without truncating long-running schedules."""
+    if due >= today:
+        return due
+    if frequency == "weekly":
+        step_days = 7 * interval
+        periods = ((today - due).days + step_days - 1) // step_days
+        return due + timedelta(days=periods * step_days)
+
+    from app.api.routes.recurring_payments import advance_due_date
+
+    while due < today:
+        due = advance_due_date(due, frequency, interval)
+    return due
+
+
 def period_bounds(anchor: date, period: str, on_date: date) -> tuple[date, date]:
     if on_date < anchor:
         return anchor, period_end(anchor, period)
@@ -397,26 +413,25 @@ async def cash_flow(
 
     events: list[dict[str, object]] = []
     for payment in payments:
-        due = payment.next_due_date
-        for _ in range(366):
-            if due > end:
-                break
-            if due >= today:
-                account = accounts[payment.account_id]
-                events.append(
-                    {
-                        "date": due,
-                        "kind": payment.kind,
-                        "name": payment.name,
-                        "amount": payment.amount,
-                        "currency": account.currency,
-                        "account_id": account.id,
-                        "account_name": account.name,
-                        "source": "recurring",
-                    }
-                )
-            from app.api.routes.recurring_payments import advance_due_date
+        from app.api.routes.recurring_payments import advance_due_date
 
+        due = first_due_on_or_after(
+            payment.next_due_date, today, payment.frequency, payment.interval
+        )
+        while due <= end:
+            account = accounts[payment.account_id]
+            events.append(
+                {
+                    "date": due,
+                    "kind": payment.kind,
+                    "name": payment.name,
+                    "amount": payment.amount,
+                    "currency": account.currency,
+                    "account_id": account.id,
+                    "account_name": account.name,
+                    "source": "recurring",
+                }
+            )
             due = advance_due_date(due, payment.frequency, payment.interval)
 
     events.sort(key=lambda event: (event["date"], event["kind"] != "income"))
