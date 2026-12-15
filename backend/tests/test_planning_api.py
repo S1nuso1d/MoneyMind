@@ -365,10 +365,12 @@ def test_cash_flow_projects_recurring_income_expenses_and_balance(user):
     expense = SimpleNamespace(
         id=uuid4(), account_id=acc.id, amount=Decimal("100"), name="Аренда",
         kind="expense", next_due_date=date.today(), frequency="monthly", interval=1,
+        anchor_day=date.today().day, anchor_month=date.today().month,
     )
     income = SimpleNamespace(
         id=uuid4(), account_id=acc.id, amount=Decimal("50"), name="Зарплата",
         kind="income", next_due_date=date.today(), frequency="monthly", interval=1,
+        anchor_day=date.today().day, anchor_month=date.today().month,
     )
     session = Session(scalars=[[expense, income], [acc]])
     setup(user, session)
