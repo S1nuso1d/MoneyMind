@@ -88,3 +88,11 @@ class GoalContributionRead(BaseModel):
     amount: Decimal
     contributed_on: date
     note: str | None
+
+
+class LiabilityUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    amount: Annotated[Decimal, Field(ge=0, max_digits=19, decimal_places=4)] | None = None
+    currency: Currency | None = None
+    due_date: date | None = None
+    is_active: bool | None = None
