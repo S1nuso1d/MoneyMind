@@ -315,3 +315,43 @@ async def test_cached_exchange_rates_refreshes_when_any_requested_pair_is_missin
     assert stale is False
     assert session.committed is True
     assert len(session.rows) == 3
+
+
+@pytest.mark.asyncio
+async def test_cached_exchange_rates_marks_old_provider_snapshot_as_stale(monkeypatch):
+    now = datetime(2026, 12, 15, 12, tzinfo=UTC)
+    row = make_rate_row(
+        "0.85",
+        now - timedelta(hours=1),
+        now - timedelta(hours=50),
+    )
+    session = FakeRateSession([row])
+
+    async def unexpected_fetch(*args, **kwargs):
+        raise AssertionError("A recent cache entry should not trigger another request.")
+
+    monkeypatch.setattr("app.core.currency.fetch_exchange_rates", unexpected_fetch)
+    _, rates, stale = await get_cached_exchange_rates(
+        session, "USD", ["EUR"], now=now
+    )
+
+    assert rates["EUR"] == Decimal("0.85")
+    assert stale is True
+
+
+@pytest.mark.asyncio
+async def test_cached_exchange_rates_rejects_provider_data_older_than_72_hours(monkeypatch):
+    now = datetime(2026, 12, 15, 12, tzinfo=UTC)
+    session = FakeRateSession()
+
+    async def old_provider_data(base, symbols):
+        return (
+            (now - timedelta(hours=73)).strftime("%a, %d %b %Y %H:%M:%S +0000"),
+            {"EUR": Decimal("0.85")},
+        )
+
+    monkeypatch.setattr(
+        "app.core.currency.fetch_exchange_rates", old_provider_data
+    )
+    with pytest.raises(CurrencyRateError):
+        await get_cached_exchange_rates(session, "USD", ["EUR"], now=now)
