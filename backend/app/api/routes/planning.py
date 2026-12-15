@@ -41,22 +41,52 @@ DatabaseSession = Annotated[AsyncSession, Depends(get_db_session)]
 ZERO = Decimal("0")
 
 
+def add_months(anchor: date, months: int) -> date:
+    month_index = anchor.year * 12 + anchor.month - 1 + months
+    year, month_zero = divmod(month_index, 12)
+    month = month_zero + 1
+    return date(year, month, min(anchor.day, monthrange(year, month)[1]))
+
+
+def add_years(anchor: date, years: int) -> date:
+    year = anchor.year + years
+    return date(year, anchor.month, min(anchor.day, monthrange(year, anchor.month)[1]))
+
+
 def period_end(start: date, period: str) -> date:
     if period == "weekly":
         return start + timedelta(days=6)
     if period == "yearly":
-        return date(start.year + 1, start.month, min(start.day, monthrange(start.year + 1, start.month)[1])) - timedelta(days=1)
-    month_index = start.year * 12 + start.month
-    year, month_zero = divmod(month_index, 12)
-    month = month_zero + 1
-    return date(year, month, min(start.day, monthrange(year, month)[1])) - timedelta(days=1)
+        return add_years(start, 1) - timedelta(days=1)
+    return add_months(start, 1) - timedelta(days=1)
+
+
+def period_bounds(anchor: date, period: str, on_date: date) -> tuple[date, date]:
+    if on_date < anchor:
+        return anchor, period_end(anchor, period)
+    if period == "weekly":
+        cycles = (on_date - anchor).days // 7
+        start = anchor + timedelta(days=cycles * 7)
+        return start, start + timedelta(days=6)
+    if period == "yearly":
+        cycles = on_date.year - anchor.year
+        start = add_years(anchor, cycles)
+        if start > on_date:
+            cycles -= 1
+        start = add_years(anchor, cycles)
+        return start, add_years(anchor, cycles + 1) - timedelta(days=1)
+    cycles = (on_date.year - anchor.year) * 12 + on_date.month - anchor.month
+    start = add_months(anchor, cycles)
+    if start > on_date:
+        cycles -= 1
+    return add_months(anchor, cycles), add_months(anchor, cycles + 1) - timedelta(days=1)
 
 
 async def budget_read(item: Budget, user: User, session: AsyncSession) -> BudgetRead:
-    end = period_end(item.starts_on, item.period)
+    period_start, end = period_bounds(item.starts_on, item.period, date.today())
     query = select(func.coalesce(func.sum(Transaction.amount), 0)).join(Account, Account.id == Transaction.account_id).where(
         Account.user_id == user.id, Transaction.kind == "expense", Transaction.category == item.category,
-        Account.currency == item.currency, Transaction.occurred_at >= datetime.combine(item.starts_on, datetime.min.time(), tzinfo=UTC),
+        Account.currency == item.currency, Transaction.occurred_at >= datetime.combine(period_start, datetime.min.time(), tzinfo=UTC),
         Transaction.occurred_at < datetime.combine(end + timedelta(days=1), datetime.min.time(), tzinfo=UTC),
     )
     if item.account_id is not None:
