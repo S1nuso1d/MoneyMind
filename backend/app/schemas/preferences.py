@@ -1,6 +1,8 @@
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, model_validator
+
+from app.core.currency_codes import CurrencyCode
 
 
 class PreferencesRead(BaseModel):
@@ -8,7 +10,7 @@ class PreferencesRead(BaseModel):
 
 
 class PreferencesUpdate(BaseModel):
-    display_currency: str = Field(pattern=r"^[A-Z]{3}$")
+    display_currency: CurrencyCode
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
