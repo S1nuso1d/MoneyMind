@@ -335,7 +335,7 @@ def test_cash_flow_projects_recurring_payments(user):
 
 
 def test_anomalies_returns_statistical_signals(user):
-    session = Session(execute=[[("Продукты", "EUR", Decimal("900"), Decimal("1000"))]])
+    session = Session(execute=[[("Продукты", "EUR", Decimal("1500"), Decimal("4000"), 2, 4)]])
     setup(user, session)
     try:
         response = client.get("/api/v1/planning/anomalies")
@@ -443,7 +443,7 @@ def test_get_notification_preferences_creates_defaults(user):
 
 
 def test_anomalies_do_not_flag_small_or_normal_changes(user):
-    session = Session(execute=[[("Продукты", "EUR", Decimal("200"), Decimal("1000"))]])
+    session = Session(execute=[[("Продукты", "EUR", Decimal("200"), Decimal("1000"), 2, 4)]])
     setup(user, session)
     try:
         response = client.get("/api/v1/planning/anomalies")
