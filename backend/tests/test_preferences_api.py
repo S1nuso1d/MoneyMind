@@ -146,9 +146,16 @@ def test_exchange_rates_rejects_invalid_symbols():
     assert response.status_code == 422
 
 
+def test_exchange_rates_normalizes_lowercase_currency_codes():
+    response = client.get("/api/v1/settings/exchange-rates?base=usd&symbols=eur")
+    assert response.status_code == 200
+    assert response.json()["base"] == "USD"
+    assert response.json()["rates"]["EUR"] == "0.01"
+
+
 @pytest.mark.parametrize(
     "query",
-    ["base=ZZZ&symbols=EUR", "base=RUB&symbols=ZZZ", "base=usd&symbols=EUR"],
+    ["base=ZZZ&symbols=EUR", "base=RUB&symbols=ZZZ"],
 )
 def test_exchange_rates_rejects_non_iso_currency_codes(query):
     response = client.get(f"/api/v1/settings/exchange-rates?{query}")
