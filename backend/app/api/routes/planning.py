@@ -424,11 +424,39 @@ async def cash_flow(
         }
         for account in account_rows
     ]
+    month_end_balances: list[dict[str, object]] = []
+    month_cursor = today.replace(day=1)
+    while True:
+        month_end = date(
+            month_cursor.year,
+            month_cursor.month,
+            monthrange(month_cursor.year, month_cursor.month)[1],
+        )
+        if month_end > end:
+            break
+        for account in account_rows:
+            balance = current_balances[account.id]
+            for event in events:
+                if event["account_id"] != account.id or event["date"] > month_end:
+                    continue
+                amount = Decimal(str(event["amount"]))
+                balance += amount if event["kind"] == "income" else -amount
+            month_end_balances.append(
+                {
+                    "date": month_end,
+                    "account_id": account.id,
+                    "account_name": account.name,
+                    "currency": account.currency,
+                    "projected_balance": balance,
+                }
+            )
+        month_cursor = add_months(month_cursor, 1)
     return {
         "from": today,
         "to": end,
         "events": events,
         "balances": balances,
+        "month_end_balances": month_end_balances,
         "note": (
             "Projection starts from current account balances and applies scheduled "
             "recurring income and expenses. Unscheduled future income is not assumed."
