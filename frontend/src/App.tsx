@@ -10,7 +10,7 @@ import {
   Cell, Pie, PieChart, ResponsiveContainer, Tooltip,
 } from "recharts";
 
-type Page = "overview" | "transactions" | "accounts" | "recurring" | "budgets" | "goals" | "analytics" | "settings";
+type Page = "overview" | "transactions" | "accounts" | "recurring" | "budgets" | "goals" | "wealth" | "analytics" | "settings";
 type Kind = "income" | "expense";
 type Transaction = {
   id: string;
@@ -33,6 +33,7 @@ const navItems: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "recurring", label: "Регулярные платежи", icon: CalendarDays },
   { id: "budgets", label: "Бюджеты", icon: Target },
   { id: "goals", label: "Финансовые цели", icon: Target },
+  { id: "wealth", label: "Капитал и прогноз", icon: Wallet },
   { id: "analytics", label: "Аналитика", icon: Activity },
 ];
 
@@ -312,6 +313,7 @@ function App() {
               {page === "recurring" && <RecurringPaymentsPage payments={recurringPayments} forecast={recurringForecast} accounts={accounts} displayCurrency={displayCurrency} rates={exchangeRates} onCreate={async (payload) => { await moneyApi.createRecurringPayment(payload); await refreshData(); }} onUpdate={async (id, payload) => { await moneyApi.updateRecurringPayment(id, payload); await refreshData(); }} onToggle={async (item) => { await moneyApi.updateRecurringPayment(item.id, { is_active: !item.is_active }); await refreshData(); }} onPay={async (item) => { await moneyApi.markRecurringPaymentPaid(item.id); await refreshData(); }} onDelete={async (item) => { if (window.confirm(`Удалить регулярный платёж «${item.name}»?`)) { await moneyApi.deleteRecurringPayment(item.id); await refreshData(); } }} />}
               {page === "budgets" && <Budgets accounts={accounts} onChanged={refreshData} />}
               {page === "goals" && <FinancialGoals accounts={accounts} />}
+              {page === "wealth" && <WealthPlanningPage accounts={accounts} />}
               {page === "analytics" && <Analytics summary={dashboard} displayCurrency={displayCurrency} rates={exchangeRates} />}
               {page === "settings" && <SettingsPage accounts={accounts} displayCurrency={displayCurrency} rateDate={rateDate} rateError={rateError} onSave={async (currency) => { await moneyApi.updatePreferences(currency); await refreshData(); }} />}
             </>
@@ -862,6 +864,108 @@ function FinancialGoals({ accounts }: { accounts: ApiAccount[] }) {
       </form>
       <div className="panel-heading"><div><h3>История пополнений</h3><p>Все записи привязаны к выбранной цели.</p></div></div>
       {(contributions[selectedGoal] ?? []).length ? contributions[selectedGoal].map(item => <div className="info-row" key={item.id}><span>{new Date(item.contributed_on + "T00:00:00").toLocaleDateString("ru-RU")} · {item.note || "Пополнение"}</span><strong className="positive">+{money(Number(item.amount), goals.find(goal => goal.id === selectedGoal)?.currency)}</strong></div>) : <div className="empty-state">Пополнений пока нет.</div>}
+    </section>}
+  </>;
+}
+
+
+function WealthPlanningPage({ accounts }: { accounts: ApiAccount[] }) {
+  const [netWorth, setNetWorth] = useState<Awaited<ReturnType<typeof moneyApi.getNetWorth>> | null>(null);
+  const [cashFlow, setCashFlow] = useState<Awaited<ReturnType<typeof moneyApi.getCashFlow>> | null>(null);
+  const [anomalies, setAnomalies] = useState<Awaited<ReturnType<typeof moneyApi.getAnomalies>> | null>(null);
+  const [liabilities, setLiabilities] = useState<Awaited<ReturnType<typeof moneyApi.getLiabilities>>>([]);
+  const [preferences, setPreferences] = useState<Awaited<ReturnType<typeof moneyApi.getNotificationPreferences>> | null>(null);
+  const [name, setName] = useState("");
+  const [amount, setAmount] = useState("");
+  const [currency, setCurrency] = useState(accounts[0]?.currency ?? "");
+  const [dueDate, setDueDate] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async () => {
+    try {
+      const [worth, flow, signals, debts, notificationSettings] = await Promise.all([
+        moneyApi.getNetWorth(), moneyApi.getCashFlow(90), moneyApi.getAnomalies(),
+        moneyApi.getLiabilities(), moneyApi.getNotificationPreferences(),
+      ]);
+      setNetWorth(worth); setCashFlow(flow); setAnomalies(signals);
+      setLiabilities(debts); setPreferences(notificationSettings); setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось загрузить финансовое планирование.");
+    }
+  };
+  useEffect(() => { void load(); }, []);
+
+  const addLiability = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const value = Number(amount.replace(",", "."));
+    if (!name.trim() || !Number.isFinite(value) || value < 0 || !currency) return;
+    setBusy(true); setError(null);
+    try {
+      await moneyApi.createLiability({ name: name.trim(), amount: value.toFixed(2), currency, due_date: dueDate || null });
+      setName(""); setAmount(""); setDueDate(""); await load();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось сохранить обязательство."); }
+    finally { setBusy(false); }
+  };
+  const savePreferences = async (next: NonNullable<typeof preferences>) => {
+    setBusy(true); setError(null);
+    try { setPreferences(await moneyApi.updateNotificationPreferences(next)); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось сохранить уведомления."); }
+    finally { setBusy(false); }
+  };
+  const removeLiability = async (id: string) => {
+    if (!window.confirm("Удалить обязательство?")) return;
+    setBusy(true);
+    try { await moneyApi.deleteLiability(id); await load(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось удалить обязательство."); }
+    finally { setBusy(false); }
+  };
+  const toggleLiability = async (id: string, active: boolean) => {
+    setBusy(true);
+    try { await moneyApi.updateLiability(id, { is_active: active }); await load(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Не удалось изменить обязательство."); }
+    finally { setBusy(false); }
+  };
+
+  return <>
+    <PageHeading eyebrow="ФИНАНСОВОЕ ПЛАНИРОВАНИЕ" title="Капитал и прогноз" description="Отслеживайте чистый капитал, будущие регулярные платежи, обязательства и необычные изменения расходов." />
+    {error && <p className="setup-error">{error}</p>}
+    <section className="panel recurring-list">
+      <div className="panel-heading"><div><h3>Чистый капитал</h3><p>Активы минус обязательства. Разные валюты показаны отдельно, без фиктивной конвертации.</p></div></div>
+      {netWorth?.by_currency.length ? netWorth.by_currency.map(item => <div className="info-row" key={item.currency}><span>{item.currency} · Активы {money(Number(item.assets), item.currency)} · Долги {money(Number(item.liabilities), item.currency)}</span><strong className={Number(item.net_worth) >= 0 ? "positive" : "negative"}>{money(Number(item.net_worth), item.currency)}</strong></div>) : <div className="empty-state">Нет данных для расчёта капитала. Добавьте счёт или обязательство.</div>}
+    </section>
+    <section className="panel recurring-list">
+      <div className="panel-heading"><div><h3>Денежный поток на 90 дней</h3><p>{cashFlow ? `Период: ${new Date(cashFlow.from + "T00:00:00").toLocaleDateString("ru-RU")} — ${new Date(cashFlow.to + "T00:00:00").toLocaleDateString("ru-RU")}` : "Загрузка…"}. Прогноз включает только запланированные регулярные платежи.</p></div></div>
+      {cashFlow?.events.length ? cashFlow.events.map((event,index) => <div className="info-row" key={`${event.date}-${event.name}-${index}`}><span>{new Date(event.date + "T00:00:00").toLocaleDateString("ru-RU")} · {event.name}</span><strong>{money(Number(event.amount), event.currency)}</strong></div>) : <div className="empty-state">На выбранном горизонте нет запланированных регулярных платежей.</div>}
+      {cashFlow && <small className="muted-copy">{cashFlow.note}</small>}
+    </section>
+    <section className="panel recurring-list">
+      <div className="panel-heading"><div><h3>Необычные расходы</h3><p>Сравнение последних 7 дней с личным средним за предыдущие 28 дней. Это статистические сигналы, не обнаружение мошенничества.</p></div></div>
+      {anomalies?.alerts.length ? anomalies.alerts.map(item => <div className="info-row" key={item.category + item.currency}><span>{item.category} · {Number(item.increase_percent).toFixed(1)}% выше обычного</span><strong>{money(Number(item.recent_7_days), item.currency)}</strong></div>) : <div className="empty-state">Подтверждённых статистических отклонений пока нет.</div>}
+    </section>
+    <section className="panel recurring-form">
+      <div className="panel-heading"><div><h3>Обязательства и долги</h3><p>Учитывайте кредиты, займы и другие суммы, которые нужно вернуть.</p></div></div>
+      <form onSubmit={addLiability}>
+        <label className="field-label">Название<input className="text-input" value={name} onChange={event => setName(event.target.value)} maxLength={120} required placeholder="Например, кредит" /></label>
+        <div className="recurring-form-grid">
+          <label className="field-label">Остаток долга<input className="text-input" type="number" min="0" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} required /></label>
+          <label className="field-label">Валюта<select className="text-input" value={currency} onChange={event => setCurrency(event.target.value)} required>{[...new Set(accounts.map(account => account.currency))].map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+        </div>
+        <label className="field-label">Дата платежа (необязательно)<input className="text-input" type="date" value={dueDate} onChange={event => setDueDate(event.target.value)} /></label>
+        <button className="button-primary" type="submit" disabled={busy || !accounts.length}>{busy ? "Сохраняем…" : "Добавить обязательство"}</button>
+      </form>
+      {liabilities.length ? liabilities.map(item => <div className="info-row" key={item.id}><span>{item.name} · {item.due_date ? new Date(item.due_date + "T00:00:00").toLocaleDateString("ru-RU") : "Без срока"} · {item.is_active ? "Активно" : "Закрыто"}</span><div className="recurring-item-actions"><strong>{money(Number(item.amount), item.currency)}</strong>{item.is_active && <button className="button-secondary" type="button" disabled={busy} onClick={() => void toggleLiability(item.id,false)}>Закрыть</button>}<button className="row-action danger-action" type="button" aria-label="Удалить обязательство" disabled={busy} onClick={() => void removeLiability(item.id)}><Trash2 size={15}/></button></div></div>) : <div className="empty-state">Обязательств пока нет.</div>}
+    </section>
+    {preferences && <section className="panel settings-list">
+      <div className="panel-heading"><div><h3>Уведомления</h3><p>Настройки сохраняются в профиле. Доставка в Telegram будет включена после подключения фонового планировщика.</p></div></div>
+      <label className="settings-item"><span><strong>Все уведомления</strong></span><input type="checkbox" checked={preferences.enabled} onChange={event => void savePreferences({...preferences,enabled:event.target.checked})}/></label>
+      <label className="settings-item"><span><strong>Напоминания о платежах</strong></span><input type="checkbox" checked={preferences.payment_reminders} onChange={event => void savePreferences({...preferences,payment_reminders:event.target.checked})}/></label>
+      <label className="settings-item"><span><strong>Предупреждения о бюджете</strong></span><input type="checkbox" checked={preferences.budget_warnings} onChange={event => void savePreferences({...preferences,budget_warnings:event.target.checked})}/></label>
+      <label className="settings-item"><span><strong>Сигналы необычных расходов</strong></span><input type="checkbox" checked={preferences.anomaly_alerts} onChange={event => void savePreferences({...preferences,anomaly_alerts:event.target.checked})}/></label>
+      <div className="recurring-form-grid">
+        <label className="field-label">За сколько дней напоминать<input className="text-input" type="number" min="0" max="30" value={preferences.days_before_payment} onChange={event => setPreferences({...preferences,days_before_payment:Number(event.target.value)})} onBlur={() => void savePreferences(preferences)} /></label>
+        <label className="field-label">Часовой пояс (IANA)<input className="text-input" value={preferences.timezone} onChange={event => setPreferences({...preferences,timezone:event.target.value})} onBlur={() => void savePreferences(preferences)} placeholder="Europe/Amsterdam" /></label>
+      </div>
     </section>}
   </>;
 }
