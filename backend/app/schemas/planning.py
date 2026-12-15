@@ -3,9 +3,9 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.core.currency_codes import CurrencyCode
+from app.core.currency_codes import CurrencyCode, validate_currency_amount
 
 PositiveAmount = Annotated[Decimal, Field(gt=0, max_digits=19, decimal_places=4)]
 
@@ -17,6 +17,11 @@ class BudgetCreate(BaseModel):
     currency: CurrencyCode
     period: str = Field(default="monthly", pattern=r"^(weekly|monthly|yearly)$")
     starts_on: date
+
+    @model_validator(mode="after")
+    def validate_amount_precision(self) -> "BudgetCreate":
+        validate_currency_amount(self.amount, self.currency)
+        return self
 
 
 class BudgetUpdate(BaseModel):
@@ -52,6 +57,11 @@ class GoalCreate(BaseModel):
     currency: CurrencyCode
     due_date: date | None = None
 
+    @model_validator(mode="after")
+    def validate_target_precision(self) -> "GoalCreate":
+        validate_currency_amount(self.target_amount, self.currency)
+        return self
+
 
 class GoalRead(BaseModel):
     id: UUID
@@ -75,6 +85,11 @@ class LiabilityCreate(BaseModel):
     amount: Annotated[Decimal, Field(ge=0, max_digits=19, decimal_places=4)]
     currency: CurrencyCode
     due_date: date | None = None
+
+    @model_validator(mode="after")
+    def validate_amount_precision(self) -> "LiabilityCreate":
+        validate_currency_amount(self.amount, self.currency)
+        return self
 
 
 class NotificationPreferenceUpdate(BaseModel):
