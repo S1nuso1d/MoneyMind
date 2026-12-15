@@ -37,8 +37,11 @@ class FakeSession:
         return Result(self.result_rows.pop(0) if self.result_rows else [])
 
     async def scalar(self, statement):
-        if "pg_try_advisory_xact_lock" in str(statement):
+        sql = str(statement)
+        if "pg_try_advisory_xact_lock" in sql:
             return self.lock_acquired
+        if "notification_deliveries" in sql:
+            return self.delivered
         if self.scalar_values:
             return self.scalar_values.pop(0)
         return self.delivered
