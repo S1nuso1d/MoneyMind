@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_telegram_user
-from app.core.currency import CurrencyRateError, fetch_exchange_rates
+from app.core.currency import CurrencyRateError, get_cached_exchange_rates
 from app.db.session import get_db_session
 from app.models import User
 from app.schemas.preferences import ExchangeRatesRead, PreferencesRead, PreferencesUpdate
@@ -33,6 +33,7 @@ async def update_preferences(
 
 @router.get("/exchange-rates", response_model=ExchangeRatesRead)
 async def get_exchange_rates(
+    session: DatabaseSession,
     base: Annotated[str, Query(pattern=r"^[A-Z]{3}$")] = "RUB",
     symbols: Annotated[str, Query(min_length=3, max_length=100)] = "EUR,USD",
 ) -> ExchangeRatesRead:
@@ -46,11 +47,11 @@ async def get_exchange_rates(
         )
     if base in requested:
         requested.remove(base)
-    if not requested:
-        return ExchangeRatesRead(base=base, date="", rates={base: 1.0})
 
     try:
-        updated_at, rates = await fetch_exchange_rates(base, requested)
+        updated_at, rates, stale = await get_cached_exchange_rates(
+            session, base, requested
+        )
     except CurrencyRateError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -61,4 +62,5 @@ async def get_exchange_rates(
         base=base,
         date=updated_at,
         rates=rates,
+        stale=stale,
     )
