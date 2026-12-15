@@ -8,9 +8,11 @@ from aiogram.exceptions import TelegramAPIError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app.api.routes.planning import budget_read, period_bounds
 from app.db.session import AsyncSessionFactory
 from app.models import (
     Account,
+    Budget,
     NotificationDelivery,
     NotificationPreference,
     RecurringPayment,
@@ -104,6 +106,60 @@ async def dispatch_due_payment_reminders(bot: Bot) -> int:
                 except IntegrityError:
                     await session.rollback()
                     logger.info("Duplicate notification claim ignored: %s", event_key)
+
+            if preferences.budget_warnings:
+                budgets = (
+                    await session.execute(
+                        select(Budget).where(
+                            Budget.user_id == user.id,
+                            Budget.is_active.is_(True),
+                        )
+                    )
+                ).scalars().all()
+                for budget in budgets:
+                    current = await budget_read(
+                        budget, user, session, as_of=local_today
+                    )
+                    if current.usage_percent < 80:
+                        continue
+                    period_start, _ = period_bounds(
+                        budget.starts_on, budget.period, local_today
+                    )
+                    event_key = (
+                        f"budget-warning:{budget.id}:{period_start.isoformat()}:80"
+                    )
+                    delivered = await session.scalar(
+                        select(NotificationDelivery.id).where(
+                            NotificationDelivery.user_id == user.id,
+                            NotificationDelivery.event_key == event_key,
+                        )
+                    )
+                    if delivered is not None:
+                        continue
+                    message = (
+                        f"📊 Бюджет почти исчерпан: {budget.category}\n\n"
+                        f"Потрачено {current.spent:.2f} {budget.currency} "
+                        f"из {budget.amount:.2f} {budget.currency} "
+                        f"({current.usage_percent:.1f}%).\n"
+                        f"Остаток: {current.remaining:.2f} {budget.currency}."
+                    )
+                    try:
+                        await bot.send_message(user.telegram_id, message)
+                    except TelegramAPIError:
+                        logger.exception(
+                            "Could not deliver budget warning to Telegram user %s",
+                            user.telegram_id,
+                        )
+                        continue
+                    session.add(
+                        NotificationDelivery(user_id=user.id, event_key=event_key)
+                    )
+                    try:
+                        await session.commit()
+                        sent_count += 1
+                    except IntegrityError:
+                        await session.rollback()
+                        logger.info("Duplicate notification claim ignored: %s", event_key)
 
     return sent_count
 
