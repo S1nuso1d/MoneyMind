@@ -1,9 +1,10 @@
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.currency import get_conversion_rate
+from app.core.currency_codes import quantize_currency_amount
 from app.models import Account, Transaction, User
 
 
@@ -127,7 +128,4 @@ async def convert_amount_for_display(
     rate = await get_conversion_rate(session, source_currency, display_currency)
     if rate is None:
         return None
-    return (amount / rate).quantize(
-        Decimal("0.0001"),
-        rounding=ROUND_HALF_UP,
-    )
+    return quantize_currency_amount(amount / rate, display_currency)
