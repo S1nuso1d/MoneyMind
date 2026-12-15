@@ -26,16 +26,26 @@ CurrentUser = Annotated[User, Depends(get_current_telegram_user)]
 DatabaseSession = Annotated[AsyncSession, Depends(get_db_session)]
 
 
-def advance_due_date(value: date, frequency: str, interval: int) -> date:
+def advance_due_date(
+    value: date,
+    frequency: str,
+    interval: int,
+    *,
+    anchor_day: int | None = None,
+    anchor_month: int | None = None,
+) -> date:
+    """Advance a schedule without losing its original day/month at short months."""
     if frequency == "weekly":
         return value + timedelta(weeks=interval)
+    day = anchor_day or value.day
     if frequency == "monthly":
         month_index = value.year * 12 + value.month - 1 + interval
         year, month_zero = divmod(month_index, 12)
         month = month_zero + 1
-        return date(year, month, min(value.day, calendar.monthrange(year, month)[1]))
+        return date(year, month, min(day, calendar.monthrange(year, month)[1]))
     year = value.year + interval
-    return date(year, value.month, min(value.day, calendar.monthrange(year, value.month)[1]))
+    month = anchor_month or value.month
+    return date(year, month, min(day, calendar.monthrange(year, month)[1]))
 
 
 async def owned_account(account_id: UUID, user: User, session: AsyncSession) -> Account:
@@ -86,7 +96,10 @@ async def create_recurring_payment(
         kind=payload.kind,
         frequency=payload.frequency,
         interval=payload.interval,
-        next_due_date=payload.next_due_date, timezone=payload.timezone,
+        next_due_date=payload.next_due_date,
+        anchor_day=payload.next_due_date.day,
+        anchor_month=payload.next_due_date.month,
+        timezone=payload.timezone,
     )
     session.add(payment)
     await session.commit()
@@ -124,6 +137,9 @@ async def update_recurring_payment(
             ZoneInfo(changes["timezone"])
         except ZoneInfoNotFoundError as exc:
             raise HTTPException(status_code=422, detail="Unknown timezone.") from exc
+    if "next_due_date" in changes:
+        payment.anchor_day = changes["next_due_date"].day
+        payment.anchor_month = changes["next_due_date"].month
     for field, value in changes.items():
         setattr(payment, field, value)
     await session.commit()
@@ -172,7 +188,10 @@ async def recurring_forecast(
             ))
             if payment.kind == "expense":
                 totals[account.currency] = totals.get(account.currency, 0) + payment.amount
-            due = advance_due_date(due, payment.frequency, payment.interval)
+            due = advance_due_date(
+                due, payment.frequency, payment.interval,
+                anchor_day=payment.anchor_day, anchor_month=payment.anchor_month,
+            )
             while due < local_today:
                 due = advance_due_date(due, payment.frequency, payment.interval)
 
@@ -218,7 +237,13 @@ async def mark_recurring_payment_paid(
         occurred_at=datetime.combine(due_date, time.min, tzinfo=zone),
         recurring_payment_id=payment.id, recurring_due_date=due_date,
     )
-    payment.next_due_date = advance_due_date(due_date, payment.frequency, payment.interval)
+    payment.next_due_date = advance_due_date(
+        due_date,
+        payment.frequency,
+        payment.interval,
+        anchor_day=payment.anchor_day,
+        anchor_month=payment.anchor_month,
+    )
     session.add(transaction)
     try:
         await session.commit()
