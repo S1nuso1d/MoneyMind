@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_telegram_user
+from app.core.currency_codes import validate_currency_amount
 from app.db.session import get_db_session
 from app.models import Account, RecurringPayment, Transaction, User
 from app.schemas.recurring_payment import (
@@ -87,6 +88,10 @@ async def create_recurring_payment(
 ):
     account = await owned_account(payload.account_id, user, session)
     try:
+        validate_currency_amount(payload.amount, account.currency)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
         ZoneInfo(payload.timezone)
     except ZoneInfoNotFoundError as exc:
         raise HTTPException(status_code=422, detail="Unknown timezone.") from exc
@@ -132,6 +137,11 @@ async def update_recurring_payment(
                 detail="Provide amount in the new account currency when changing accounts.",
             )
         account = await owned_account(changes["account_id"], user, session)
+    if "amount" in changes or "account_id" in changes:
+        try:
+            validate_currency_amount(changes.get("amount", payment.amount), account.currency)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     if "timezone" in changes:
         try:
             ZoneInfo(changes["timezone"])
