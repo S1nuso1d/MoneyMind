@@ -14,7 +14,7 @@ class BudgetCreate(BaseModel):
     account_id: UUID | None = None
     category: str = Field(min_length=1, max_length=80)
     amount: PositiveAmount
-    currency: CurrencyCode
+    currency: CurrencyCodeCode
     period: str = Field(default="monthly", pattern=r"^(weekly|monthly|yearly)$")
     starts_on: date
 
@@ -23,7 +23,7 @@ class BudgetUpdate(BaseModel):
     account_id: UUID | None = None
     category: str | None = Field(default=None, min_length=1, max_length=80)
     amount: PositiveAmount | None = None
-    currency: CurrencyCode | None = None
+    currency: CurrencyCodeCode | None = None
     period: str | None = Field(default=None, pattern=r"^(weekly|monthly|yearly)$")
     starts_on: date | None = None
     is_active: bool | None = None
@@ -49,7 +49,7 @@ class BudgetRead(BaseModel):
 class GoalCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     target_amount: PositiveAmount
-    currency: Currency
+    currency: CurrencyCode
     due_date: date | None = None
 
 
@@ -73,7 +73,7 @@ class ContributionCreate(BaseModel):
 class LiabilityCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     amount: Annotated[Decimal, Field(ge=0, max_digits=19, decimal_places=4)]
-    currency: Currency
+    currency: CurrencyCode
     due_date: date | None = None
 
 
@@ -96,6 +96,6 @@ class GoalContributionRead(BaseModel):
 class LiabilityUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     amount: Annotated[Decimal, Field(ge=0, max_digits=19, decimal_places=4)] | None = None
-    currency: Currency | None = None
+    currency: CurrencyCode | None = None
     due_date: date | None = None
     is_active: bool | None = None
