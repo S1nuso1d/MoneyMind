@@ -391,7 +391,7 @@ async def test_transaction_handler_falls_back_when_exchange_rate_is_unavailable(
 
     await handlers._transaction_handler(msg, "expense")
 
-    assert "−25.0000 EUR" in msg.answer.await_args.args[0]
+    assert "−25.00 EUR" in msg.answer.await_args.args[0]
     assert "Курс конвертации сейчас недоступен" in msg.answer.await_args.args[0]
 
 
@@ -411,7 +411,7 @@ async def test_balance_handler_falls_back_when_exchange_rate_is_unavailable(
 
     await handlers.balance_handler(msg)
 
-    assert "125.0000 EUR" in msg.answer.await_args.args[0]
+    assert "125.00 EUR" in msg.answer.await_args.args[0]
     assert "Курс конвертации сейчас недоступен" in msg.answer.await_args.args[0]
 
 
