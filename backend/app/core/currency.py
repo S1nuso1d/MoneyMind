@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from email.utils import parsedate_to_datetime
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ExchangeRate
@@ -101,6 +101,13 @@ async def get_cached_exchange_rates(
         return "", {normalized_base: Decimal("1")}, False
 
     current_time = _as_utc(now or datetime.now(UTC))
+    # Serialize refreshes for one base currency. The lock is transaction-scoped,
+    # so it is automatically released when this request commits or its session closes.
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+        {"lock_key": f"{EXCHANGE_RATE_PROVIDER}:{normalized_base}"},
+    )
+
     statement = (
         select(ExchangeRate)
         .where(
@@ -137,6 +144,10 @@ async def get_cached_exchange_rates(
             normalized_base, requested
         )
         provider_updated_at = parse_provider_timestamp(provider_date)
+        if provider_updated_at is None:
+            raise CurrencyRateError("Exchange rate provider returned an invalid timestamp.")
+        if provider_updated_at > current_time + timedelta(minutes=15):
+            raise CurrencyRateError("Exchange rate provider returned a future timestamp.")
         if not _source_is_acceptable(provider_updated_at, current_time):
             raise CurrencyRateError("Exchange rate provider data is too old.")
         for code in requested:
