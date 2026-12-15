@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -92,7 +92,10 @@ async def dispatch_due_payment_reminders(bot: Bot) -> int:
                                 ),
                                 0,
                             )
-                        ).where(Transaction.account_id == account.id)
+                        ).where(
+                            Transaction.account_id == account.id,
+                            Transaction.occurred_at <= datetime.now(UTC),
+                        )
                     )
                     current_balance = account.opening_balance + Decimal(
                         balance_delta or 0
