@@ -371,3 +371,85 @@ def test_notification_preferences_reject_unknown_timezone(user):
     finally:
         clear()
     assert response.status_code == 422
+
+
+def test_list_liabilities_returns_user_rows(user):
+    liability = SimpleNamespace(
+        id=uuid4(), name="Кредит", amount=Decimal("250"), currency="EUR",
+        due_date=date(2027, 1, 1), is_active=True,
+    )
+    setup(user, Session(scalars=[[liability]]))
+    try:
+        response = client.get("/api/v1/planning/liabilities")
+    finally:
+        clear()
+    assert response.status_code == 200
+    assert response.json()[0]["name"] == "Кредит"
+
+
+def test_update_liability_changes_amount_and_status(user):
+    liability = SimpleNamespace(
+        id=uuid4(), user_id=user.id, name="Кредит", amount=Decimal("250"),
+        currency="EUR", due_date=None, is_active=True,
+    )
+    session = Session(scalar=[liability])
+    setup(user, session)
+    try:
+        response = client.patch(
+            f"/api/v1/planning/liabilities/{liability.id}",
+            json={"amount": "200", "is_active": False},
+        )
+    finally:
+        clear()
+    assert response.status_code == 200
+    assert Decimal(response.json()["amount"]) == Decimal("200")
+    assert response.json()["is_active"] is False
+
+
+def test_update_liability_rejects_foreign_or_missing_row(user):
+    setup(user, Session())
+    try:
+        response = client.patch(
+            f"/api/v1/planning/liabilities/{uuid4()}",
+            json={"name": "Other"},
+        )
+    finally:
+        clear()
+    assert response.status_code == 404
+
+
+def test_delete_liability(user):
+    liability = SimpleNamespace(id=uuid4(), user_id=user.id)
+    session = Session(scalar=[liability])
+    setup(user, session)
+    try:
+        response = client.delete(f"/api/v1/planning/liabilities/{liability.id}")
+    finally:
+        clear()
+    assert response.status_code == 204
+    assert session.deleted is liability
+
+
+def test_get_notification_preferences_creates_defaults(user):
+    from app.models import NotificationPreference
+
+    session = Session()
+    setup(user, session)
+    try:
+        response = client.get("/api/v1/planning/notifications/preferences")
+    finally:
+        clear()
+    assert response.status_code == 200
+    assert session.added[0].user_id == user.id
+    assert session.committed
+
+
+def test_anomalies_do_not_flag_small_or_normal_changes(user):
+    session = Session(execute=[[("Продукты", "EUR", Decimal("200"), Decimal("1000"))]])
+    setup(user, session)
+    try:
+        response = client.get("/api/v1/planning/anomalies")
+    finally:
+        clear()
+    assert response.status_code == 200
+    assert response.json()["alerts"] == []
