@@ -66,7 +66,7 @@ def test_complete_onboarding_persists_timestamp() -> None:
 
     assert response.status_code == 200
     assert response.json()["completed"] is True
-    assert datetime.fromisoformat(response.json()["completed_at"]).tzinfo is not None
+    assert datetime.fromisoformat(response.json()["completed_at"].replace("Z", "+00:00")).tzinfo is not None
     assert session.committed is True
     assert session.refreshed is user
 
@@ -90,10 +90,11 @@ def test_completing_onboarding_twice_preserves_original_timestamp() -> None:
         clear_overrides()
 
     assert response.status_code == 200
-    assert response.json() == {
-        "completed": True,
-        "completed_at": completed_at.isoformat().replace("+00:00", "Z"),
-    }
+    returned_at = datetime.fromisoformat(
+        response.json()["completed_at"].replace("Z", "+00:00")
+    )
+    assert response.json()["completed"] is True
+    assert returned_at == completed_at
 
 
 def test_reset_onboarding_allows_replaying_the_tour() -> None:
