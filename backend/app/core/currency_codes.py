@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import InvalidOperation, ROUND_HALF_UP, Decimal
 from typing import Annotated
 
 import pycountry
@@ -44,7 +44,11 @@ def validate_currency_amount(amount: Decimal, currency: str) -> Decimal:
     code = normalize_currency_code(currency)
     digits = currency_minor_units(code)
     quantum = Decimal(1).scaleb(-digits)
-    if amount != amount.quantize(quantum, rounding=ROUND_HALF_UP):
+    try:
+        rounded = amount.quantize(quantum, rounding=ROUND_HALF_UP)
+    except InvalidOperation as exc:
+        raise ValueError("Amount exceeds supported precision.") from exc
+    if amount != rounded:
         raise ValueError(
             f"{code} supports at most {digits} decimal places. "
             "Adjust the amount before saving."
