@@ -240,7 +240,7 @@ async def test_history_handler_lists_transactions(monkeypatch: pytest.MonkeyPatc
         AsyncMock(return_value=[transaction]),
     )
     monkeypatch.setattr(handlers, "get_user_display_currency", AsyncMock(return_value="EUR"))
-    monkeypatch.setattr(handlers, "get_conversion_rate", AsyncMock(return_value=1.0))
+    monkeypatch.setattr(handlers, "get_conversion_rate", AsyncMock(return_value=Decimal("1")))
     msg = message("/history")
 
     await handlers.history_handler(msg)
