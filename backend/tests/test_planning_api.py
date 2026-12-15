@@ -25,11 +25,13 @@ class Rows:
 
 
 class Session:
-    def __init__(self, *, scalar=(), scalars=(), execute=(), stored=None):
+    def __init__(self, *, scalar=(), scalars=(), execute=(), stored=None, commit_error=None):
         self.scalar_values = list(scalar)
         self.scalar_rows = list(scalars)
         self.execute_rows = list(execute)
         self.stored = stored or {}
+        self.commit_error = commit_error
+        self.rolled_back = False
         self.added = []
         self.deleted = None
         self.committed = False
@@ -57,7 +59,12 @@ class Session:
         return None
 
     async def commit(self):
+        if self.commit_error:
+            raise self.commit_error
         self.committed = True
+
+    async def rollback(self):
+        self.rolled_back = True
 
     async def refresh(self, instance):
         return None
@@ -479,3 +486,41 @@ def test_period_bounds_roll_forward_from_original_anchor():
     assert period_bounds(date(2024, 2, 29), "yearly", date(2025, 2, 28)) == (
         date(2025, 2, 28), date(2026, 2, 27)
     )
+
+
+def test_create_budget_returns_conflict_for_duplicate_global_scope(user):
+    from sqlalchemy.exc import IntegrityError
+
+    session = Session(
+        commit_error=IntegrityError("insert", {}, RuntimeError("duplicate"))
+    )
+    setup(user, session)
+    try:
+        response = client.post("/api/v1/planning/budgets", json={
+            "category": "Продукты", "amount": "500", "currency": "EUR",
+            "period": "monthly", "starts_on": "2026-12-01",
+        })
+    finally:
+        clear()
+    assert response.status_code == 409
+    assert session.rolled_back is True
+
+
+def test_update_budget_returns_conflict_for_duplicate_scope(user):
+    from sqlalchemy.exc import IntegrityError
+
+    item = budget(user)
+    session = Session(
+        scalar=[item],
+        commit_error=IntegrityError("update", {}, RuntimeError("duplicate")),
+    )
+    setup(user, session)
+    try:
+        response = client.patch(
+            f"/api/v1/planning/budgets/{item.id}",
+            json={"category": "Жильё"},
+        )
+    finally:
+        clear()
+    assert response.status_code == 409
+    assert session.rolled_back is True
