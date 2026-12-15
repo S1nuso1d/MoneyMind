@@ -168,6 +168,22 @@ async def test_transaction_handler_saves_expense(monkeypatch: pytest.MonkeyPatch
 
 
 @pytest.mark.asyncio
+@pytest.mark.asyncio
+async def test_transaction_handler_rejects_amount_beyond_account_currency_precision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = patch_session(monkeypatch)
+    account = SimpleNamespace(id="jpy-account", currency="JPY")
+    monkeypatch.setattr(handlers, "get_user_account", AsyncMock(return_value=account))
+    msg = message("/expense 25.50 Food")
+
+    await handlers._transaction_handler(msg, "expense")
+
+    assert "JPY supports at most 0 decimal places" in msg.answer.await_args.args[0]
+    assert session.committed is False
+    assert session.added is None
+
+
 async def test_transaction_handler_ignores_message_without_sender() -> None:
     msg = message("/income 10", sender_id=None)
 
