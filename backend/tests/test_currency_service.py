@@ -113,36 +113,45 @@ async def test_fetch_exchange_rates_maps_malformed_provider_payload(monkeypatch)
 
 @pytest.mark.asyncio
 async def test_get_conversion_rate_returns_one_for_same_currency():
-    assert await get_conversion_rate("RUB", "RUB") == 1.0
+    assert await get_conversion_rate(object(), "RUB", "RUB") == Decimal("1")
 
 
 @pytest.mark.asyncio
 async def test_get_conversion_rate_returns_none_when_provider_fails(monkeypatch):
     async def fail(*args, **kwargs):
         raise CurrencyRateError("offline")
-    monkeypatch.setattr("app.core.currency.fetch_exchange_rates", fail)
-    assert await get_conversion_rate("EUR", "RUB") is None
+    monkeypatch.setattr("app.core.currency.get_cached_exchange_rates", fail)
+    assert await get_conversion_rate(object(), "EUR", "RUB") is None
 
 
 @pytest.mark.asyncio
 async def test_get_conversion_rate_returns_requested_pair(monkeypatch):
-    async def rates(base, symbols):
-        return "today", {symbols[0]: 95.0, base: 1.0}
-    monkeypatch.setattr("app.core.currency.fetch_exchange_rates", rates)
-    assert await get_conversion_rate("EUR", "RUB") == 95.0
+    async def rates(session, base, symbols):
+        return "today", {symbols[0]: Decimal("95"), base: Decimal("1")}, False
+    monkeypatch.setattr("app.core.currency.get_cached_exchange_rates", rates)
+    assert await get_conversion_rate(object(), "EUR", "RUB") == Decimal("95")
 
 
 @pytest.mark.asyncio
 async def test_convert_amount_for_display_converts_using_decimal(monkeypatch):
-    monkeypatch.setattr("app.bot.finance.get_conversion_rate", AsyncMock(return_value=2.0))
-    amount = await convert_amount_for_display(Decimal("100.00"), "EUR", "USD")
+    monkeypatch.setattr(
+        "app.bot.finance.get_conversion_rate",
+        AsyncMock(return_value=Decimal("2")),
+    )
+    amount = await convert_amount_for_display(
+        object(), Decimal("100.00"), "EUR", "USD"
+    )
     assert amount == Decimal("50.0000")
 
 
 @pytest.mark.asyncio
 async def test_convert_amount_for_display_returns_none_without_rate(monkeypatch):
-    monkeypatch.setattr("app.bot.finance.get_conversion_rate", AsyncMock(return_value=None))
-    amount = await convert_amount_for_display(Decimal("100.00"), "EUR", "USD")
+    monkeypatch.setattr(
+        "app.bot.finance.get_conversion_rate", AsyncMock(return_value=None)
+    )
+    amount = await convert_amount_for_display(
+        object(), Decimal("100.00"), "EUR", "USD"
+    )
     assert amount is None
 
 
