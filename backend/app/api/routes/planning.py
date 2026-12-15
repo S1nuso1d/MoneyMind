@@ -201,7 +201,8 @@ async def update_budget(budget_id: UUID, payload: BudgetUpdate, user: CurrentUse
             409, "A budget already exists for this category, account and period."
         ) from exc
     await session.refresh(item)
-    return await budget_read(item, user, session)
+    timezone_name = await get_user_timezone(user, session)
+    return await budget_read(item, user, session, timezone_name=timezone_name)
 
 
 @router.delete("/budgets/{budget_id}", status_code=status.HTTP_204_NO_CONTENT)
