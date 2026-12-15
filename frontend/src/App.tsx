@@ -2,9 +2,9 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { moneyApi, type ApiAccount, type ApiSpendingCategory, type DashboardSummary, type TransactionFilters } from "./api";
 import {
   Activity, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, CalendarDays,
-  Check, ChevronDown, Download, Ellipsis, Filter, Pencil, Trash2,
+  Check, Download, Ellipsis, Filter, Pencil, Trash2,
   LayoutDashboard, Menu, Plus, Search, Settings, ShieldCheck,
-  Sparkles, Target, TrendingDown, TrendingUp, Wallet, X,
+  Sparkles, Target, Wallet, X,
 } from "lucide-react";
 import {
   Cell, Pie, PieChart, ResponsiveContainer, Tooltip,
