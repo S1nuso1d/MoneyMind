@@ -81,3 +81,10 @@ class NotificationPreferenceUpdate(BaseModel):
     anomaly_alerts: bool = True
     days_before_payment: int = Field(default=1, ge=0, le=30)
     timezone: str = Field(default="UTC", min_length=1, max_length=64)
+
+
+class GoalContributionRead(BaseModel):
+    id: UUID
+    amount: Decimal
+    contributed_on: date
+    note: str | None
