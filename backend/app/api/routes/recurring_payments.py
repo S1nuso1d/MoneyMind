@@ -51,7 +51,10 @@ def serialize(payment: RecurringPayment, account: Account) -> RecurringPaymentRe
     return RecurringPaymentRead(
         id=payment.id, account_id=payment.account_id, account_name=account.name,
         currency=account.currency, name=payment.name, amount=payment.amount,
-        category=payment.category, kind=payment.kind, frequency=payment.frequency, interval=payment.interval,
+        category=payment.category,
+        kind=payment.kind,
+        frequency=payment.frequency,
+        interval=payment.interval,
         next_due_date=payment.next_due_date, timezone=payment.timezone,
         is_active=payment.is_active,
     )
@@ -79,7 +82,10 @@ async def create_recurring_payment(
         raise HTTPException(status_code=422, detail="Unknown timezone.") from exc
     payment = RecurringPayment(
         user_id=user.id, account_id=account.id, name=payload.name, amount=payload.amount,
-        category=payload.category, kind=payload.kind, frequency=payload.frequency, interval=payload.interval,
+        category=payload.category,
+        kind=payload.kind,
+        frequency=payload.frequency,
+        interval=payload.interval,
         next_due_date=payload.next_due_date, timezone=payload.timezone,
     )
     session.add(payment)
