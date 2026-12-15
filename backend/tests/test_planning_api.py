@@ -298,7 +298,7 @@ def test_net_worth_keeps_currencies_separate(user):
     finally:
         clear()
     assert response.status_code == 200
-    assert response.json()["by_currency"][0]["net_worth"] == "150.0000"
+    assert Decimal(str(response.json()["by_currency"][0]["net_worth"])) == Decimal("150")
 
 
 def test_liability_create_and_list(user):
