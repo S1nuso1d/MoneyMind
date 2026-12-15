@@ -403,7 +403,8 @@ async def cash_flow(
     session: DatabaseSession,
     days: Annotated[int, Query(ge=7, le=366)] = 90,
 ):
-    today = date.today()
+    timezone_name = await get_user_timezone(user, session)
+    today = datetime.now(ZoneInfo(timezone_name)).date()
     end = today + timedelta(days=days)
     payments = (
         await session.scalars(
@@ -523,13 +524,16 @@ async def cash_flow(
 
 
 async def collect_spending_anomalies(
-    user: User, session: AsyncSession, today: date
+    user: User,
+    session: AsyncSession,
+    today: date,
+    timezone_name: str = "UTC",
 ) -> list[dict[str, object]]:
     recent_start = today - timedelta(days=6)
     baseline_start = today - timedelta(days=34)
-    recent_from = datetime.combine(recent_start, datetime.min.time(), tzinfo=UTC)
-    baseline_from = datetime.combine(baseline_start, datetime.min.time(), tzinfo=UTC)
-    recent_to = datetime.combine(today + timedelta(days=1), datetime.min.time(), tzinfo=UTC)
+    recent_from = local_day_start_utc(recent_start, timezone_name)
+    baseline_from = local_day_start_utc(baseline_start, timezone_name)
+    recent_to = local_day_start_utc(today + timedelta(days=1), timezone_name)
     rows = (
         await session.execute(
             select(
@@ -593,7 +597,11 @@ async def collect_spending_anomalies(
 
 @router.get("/anomalies")
 async def spending_anomalies(user: CurrentUser, session: DatabaseSession):
-    alerts = await collect_spending_anomalies(user, session, date.today())
+    timezone_name = await get_user_timezone(user, session)
+    today = datetime.now(ZoneInfo(timezone_name)).date()
+    alerts = await collect_spending_anomalies(
+        user, session, today, timezone_name=timezone_name
+    )
     return {
         "period_days": 7,
         "baseline_days": 28,
