@@ -3,9 +3,10 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field
 
-Currency = Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
+from app.core.currency_codes import CurrencyCode
+
 PositiveAmount = Annotated[Decimal, Field(gt=0, max_digits=19, decimal_places=4)]
 
 
@@ -13,7 +14,7 @@ class BudgetCreate(BaseModel):
     account_id: UUID | None = None
     category: str = Field(min_length=1, max_length=80)
     amount: PositiveAmount
-    currency: Currency
+    currency: CurrencyCode
     period: str = Field(default="monthly", pattern=r"^(weekly|monthly|yearly)$")
     starts_on: date
 
@@ -22,7 +23,7 @@ class BudgetUpdate(BaseModel):
     account_id: UUID | None = None
     category: str | None = Field(default=None, min_length=1, max_length=80)
     amount: PositiveAmount | None = None
-    currency: Currency | None = None
+    currency: CurrencyCode | None = None
     period: str | None = Field(default=None, pattern=r"^(weekly|monthly|yearly)$")
     starts_on: date | None = None
     is_active: bool | None = None
