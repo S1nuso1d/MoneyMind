@@ -306,7 +306,10 @@ async def test_cached_exchange_rates_refreshes_when_any_requested_pair_is_missin
 
     async def fetch(base, symbols):
         assert symbols == ["EUR", "GBP"]
-        return "today", {"EUR": Decimal("0.86"), "GBP": Decimal("0.79")}
+        return "Tue, 15 Dec 2026 00:00:01 +0000", {
+            "EUR": Decimal("0.86"),
+            "GBP": Decimal("0.79"),
+        }
 
     monkeypatch.setattr("app.core.currency.fetch_exchange_rates", fetch)
     _, rates, stale = await get_cached_exchange_rates(
