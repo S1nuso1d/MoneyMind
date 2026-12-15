@@ -87,7 +87,7 @@ def fixture_rows(days_before=0, timezone="UTC"):
     payment = SimpleNamespace(
         id=uuid4(), next_due_date=due, name="Аренда", amount=Decimal("25000"), kind="expense",
     )
-    account = SimpleNamespace(currency="EUR")
+    account = SimpleNamespace(currency="EUR", opening_balance=Decimal("100000"))
     return user, preferences, payment, account
 
 
