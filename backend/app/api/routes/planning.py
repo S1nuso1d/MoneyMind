@@ -78,6 +78,19 @@ def first_due_on_or_after(due: date, today: date, frequency: str, interval: int)
     return due
 
 
+def local_day_start_utc(day: date, timezone_name: str) -> datetime:
+    """Convert a user's local midnight to an aware UTC timestamp."""
+    return datetime.combine(
+        day, datetime.min.time(), tzinfo=ZoneInfo(timezone_name)
+    ).astimezone(UTC)
+
+
+async def get_user_timezone(user: User, session: AsyncSession) -> str:
+    """Use the timezone saved with notification preferences for date-based finance."""
+    preferences = await session.get(NotificationPreference, user.id)
+    return preferences.timezone if preferences is not None else "UTC"
+
+
 def period_bounds(anchor: date, period: str, on_date: date) -> tuple[date, date]:
     if on_date < anchor:
         return anchor, period_end(anchor, period)
@@ -100,13 +113,20 @@ def period_bounds(anchor: date, period: str, on_date: date) -> tuple[date, date]
 
 
 async def budget_read(
-    item: Budget, user: User, session: AsyncSession, *, as_of: date | None = None
+    item: Budget,
+    user: User,
+    session: AsyncSession,
+    *,
+    as_of: date | None = None,
+    timezone_name: str = "UTC",
 ) -> BudgetRead:
     period_start, end = period_bounds(item.starts_on, item.period, as_of or date.today())
+    period_start_at = local_day_start_utc(period_start, timezone_name)
+    period_end_at = local_day_start_utc(end + timedelta(days=1), timezone_name)
     query = select(func.coalesce(func.sum(Transaction.amount), 0)).join(Account, Account.id == Transaction.account_id).where(
         Account.user_id == user.id, Transaction.kind == "expense", Transaction.category == item.category,
-        Account.currency == item.currency, Transaction.occurred_at >= datetime.combine(period_start, datetime.min.time(), tzinfo=UTC),
-        Transaction.occurred_at < datetime.combine(end + timedelta(days=1), datetime.min.time(), tzinfo=UTC),
+        Account.currency == item.currency, Transaction.occurred_at >= period_start_at,
+        Transaction.occurred_at < period_end_at,
     )
     if item.account_id is not None:
         query = query.where(Account.id == item.account_id)
@@ -128,7 +148,11 @@ async def budget_read(
 @router.get("/budgets", response_model=list[BudgetRead])
 async def list_budgets(user: CurrentUser, session: DatabaseSession):
     items = (await session.scalars(select(Budget).where(Budget.user_id == user.id).order_by(Budget.starts_on.desc()))).all()
-    return [await budget_read(item, user, session) for item in items]
+    timezone_name = await get_user_timezone(user, session)
+    return [
+        await budget_read(item, user, session, timezone_name=timezone_name)
+        for item in items
+    ]
 
 
 @router.post("/budgets", response_model=BudgetRead, status_code=status.HTTP_201_CREATED)
@@ -149,7 +173,8 @@ async def create_budget(payload: BudgetCreate, user: CurrentUser, session: Datab
             409, "A budget already exists for this category, account and period."
         ) from exc
     await session.refresh(item)
-    return await budget_read(item, user, session)
+    timezone_name = await get_user_timezone(user, session)
+    return await budget_read(item, user, session, timezone_name=timezone_name)
 
 
 @router.patch("/budgets/{budget_id}", response_model=BudgetRead)
