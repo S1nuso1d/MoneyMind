@@ -14,6 +14,7 @@ from app.models import ExchangeRate
 EXCHANGE_RATE_PROVIDER = "open-er-api"
 EXCHANGE_RATE_CACHE_TTL = timedelta(hours=6)
 EXCHANGE_RATE_MAX_STALE_AGE = timedelta(hours=72)
+EXCHANGE_RATE_SOURCE_STALE_AFTER = timedelta(hours=36)
 
 
 class CurrencyRateError(RuntimeError):
@@ -118,6 +119,7 @@ async def get_cached_exchange_rates(
     has_all_cached = len(latest) == len(requested)
     cache_is_fresh = has_all_cached and all(
         _as_utc(row.fetched_at) >= current_time - EXCHANGE_RATE_CACHE_TTL
+        and _source_is_acceptable(row.provider_updated_at, current_time)
         for row in latest.values()
     )
     if cache_is_fresh:
@@ -127,7 +129,7 @@ async def get_cached_exchange_rates(
                 **{code: row.rate for code, row in latest.items()},
                 normalized_base: Decimal("1"),
             },
-            False,
+            _has_stale_source(latest.values(), current_time),
         )
 
     try:
@@ -135,6 +137,8 @@ async def get_cached_exchange_rates(
             normalized_base, requested
         )
         provider_updated_at = parse_provider_timestamp(provider_date)
+        if not _source_is_acceptable(provider_updated_at, current_time):
+            raise CurrencyRateError("Exchange rate provider data is too old.")
         for code in requested:
             session.add(
                 ExchangeRate(
@@ -150,11 +154,12 @@ async def get_cached_exchange_rates(
         return (
             provider_date,
             {**fetched_rates, normalized_base: Decimal("1")},
-            False,
+            _is_source_stale(provider_updated_at, current_time),
         )
     except CurrencyRateError:
         stale_is_acceptable = has_all_cached and all(
             _as_utc(row.fetched_at) >= current_time - EXCHANGE_RATE_MAX_STALE_AGE
+            and _source_is_acceptable(row.provider_updated_at, current_time)
             for row in latest.values()
         )
         if not stale_is_acceptable:
@@ -180,6 +185,22 @@ async def get_conversion_rate(source: str, target: str) -> Decimal | None:
     except CurrencyRateError:
         return None
     return rates.get(normalized_source)
+
+
+def _is_source_stale(updated_at: datetime | None, now: datetime) -> bool:
+    return updated_at is not None and _as_utc(updated_at) < (
+        now - EXCHANGE_RATE_SOURCE_STALE_AFTER
+    )
+
+
+def _source_is_acceptable(updated_at: datetime | None, now: datetime) -> bool:
+    return updated_at is None or _as_utc(updated_at) >= (
+        now - EXCHANGE_RATE_MAX_STALE_AGE
+    )
+
+
+def _has_stale_source(rows: Iterable[ExchangeRate], now: datetime) -> bool:
+    return any(_is_source_stale(row.provider_updated_at, now) for row in rows)
 
 
 def _as_utc(value: datetime) -> datetime:
