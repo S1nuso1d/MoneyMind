@@ -1,3 +1,4 @@
+from decimal import Decimal
 from types import SimpleNamespace
 
 import httpx
@@ -157,3 +158,22 @@ def test_exchange_rates_rejects_non_positive_or_non_finite_provider_values(monke
     monkeypatch.setattr("app.core.currency.httpx.AsyncClient", InvalidRateClient)
     response = client.get("/api/v1/settings/exchange-rates?base=RUB&symbols=EUR")
     assert response.status_code == 503
+
+
+
+@pytest.mark.asyncio
+async def test_fetch_exchange_rates_preserves_decimal_precision(monkeypatch):
+    from app.core.currency import fetch_exchange_rates
+
+    class PreciseRateClient(FakeClient):
+        payload = {
+            "result": "success",
+            "time_last_update_utc": "today",
+            "rates": {"EUR": "0.123456789123456789"},
+        }
+
+    monkeypatch.setattr("app.core.currency.httpx.AsyncClient", PreciseRateClient)
+    _, rates = await fetch_exchange_rates("RUB", ["EUR"])
+
+    assert rates["EUR"] == Decimal("0.123456789123456789")
+    assert isinstance(rates["EUR"], Decimal)
