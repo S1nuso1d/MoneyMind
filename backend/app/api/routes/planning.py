@@ -31,6 +31,7 @@ from app.schemas.planning import (
     GoalCreate,
     GoalRead,
     LiabilityCreate,
+    LiabilityUpdate,
     NotificationPreferenceUpdate,
 )
 
@@ -247,6 +248,49 @@ async def create_liability(payload: LiabilityCreate, user: CurrentUser, session:
             "due_date": row.due_date, "is_active": row.is_active}
 
 
+@router.patch("/liabilities/{liability_id}")
+async def update_liability(
+    liability_id: UUID,
+    payload: LiabilityUpdate,
+    user: CurrentUser,
+    session: DatabaseSession,
+):
+    row = await session.scalar(
+        select(Liability).where(
+            Liability.id == liability_id, Liability.user_id == user.id
+        )
+    )
+    if row is None:
+        raise HTTPException(404, "Liability not found.")
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        setattr(row, key, value)
+    await session.commit()
+    await session.refresh(row)
+    return {
+        "id": row.id,
+        "name": row.name,
+        "amount": row.amount,
+        "currency": row.currency,
+        "due_date": row.due_date,
+        "is_active": row.is_active,
+    }
+
+
+@router.delete("/liabilities/{liability_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_liability(
+    liability_id: UUID, user: CurrentUser, session: DatabaseSession
+):
+    row = await session.scalar(
+        select(Liability).where(
+            Liability.id == liability_id, Liability.user_id == user.id
+        )
+    )
+    if row is None:
+        raise HTTPException(404, "Liability not found.")
+    await session.delete(row)
+    await session.commit()
+
+
 @router.get("/cash-flow")
 async def cash_flow(user: CurrentUser, session: DatabaseSession, days: Annotated[int, Query(ge=7, le=366)] = 90):
     today = date.today()
@@ -325,4 +369,4 @@ async def update_notification_preferences(payload: NotificationPreferenceUpdate,
         setattr(row, key, value)
     await session.commit()
     await session.refresh(row)
-    return {key: getattr(row, key) for key in payload.model_fields}
+    return {key: getattr(row, key) for key in NotificationPreferenceUpdate.model_fields}
