@@ -10,6 +10,7 @@ from app.core.currency_codes import (
     is_iso4217_currency,
     normalize_currency_code,
     quantize_currency_amount,
+    validate_currency_amount,
 )
 from app.schemas.account import AccountCreate
 from app.schemas.planning import GoalCreate
@@ -50,6 +51,36 @@ def test_currency_minor_units_follow_currency_metadata(currency, digits):
 )
 def test_quantize_currency_amount_uses_half_up_minor_units(amount, currency, expected):
     assert quantize_currency_amount(amount, currency) == expected
+
+
+@pytest.mark.parametrize(
+    ("amount", "currency"),
+    [
+        (Decimal("10.00"), "EUR"),
+        (Decimal("100"), "JPY"),
+        (Decimal("1.234"), "KWD"),
+    ],
+)
+def test_validate_currency_amount_accepts_supported_precision(amount, currency):
+    assert validate_currency_amount(amount, currency) == amount
+
+
+@pytest.mark.parametrize(
+    ("amount", "currency", "digits"),
+    [
+        (Decimal("10.001"), "EUR", 2),
+        (Decimal("100.50"), "JPY", 0),
+        (Decimal("1.2345"), "KWD", 3),
+    ],
+)
+def test_validate_currency_amount_rejects_excess_precision(amount, currency, digits):
+    with pytest.raises(ValueError, match=f"supports at most {digits} decimal places"):
+        validate_currency_amount(amount, currency)
+
+
+def test_validate_currency_amount_rejects_non_finite_values():
+    with pytest.raises(ValueError, match="finite decimal"):
+        validate_currency_amount(Decimal("NaN"), "EUR")
 
 
 def test_format_currency_amount_uses_currency_specific_precision():
