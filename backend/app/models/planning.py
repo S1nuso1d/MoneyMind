@@ -29,6 +29,15 @@ class Budget(Base):
         CheckConstraint("amount > 0", name="ck_budgets_amount_positive"),
         CheckConstraint("period IN ('weekly', 'monthly', 'yearly')", name="ck_budgets_period"),
         UniqueConstraint("user_id", "category", "account_id", "period", "starts_on", name="uq_budgets_scope"),
+        Index(
+            "uq_budgets_global_scope",
+            "user_id",
+            "category",
+            "period",
+            "starts_on",
+            unique=True,
+            postgresql_where=text("account_id IS NULL"),
+        ),
     )
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
