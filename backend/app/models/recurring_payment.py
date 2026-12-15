@@ -29,6 +29,7 @@ class RecurringPayment(Base):
     __tablename__ = "recurring_payments"
     __table_args__ = (
         CheckConstraint("amount > 0", name="ck_recurring_payments_amount_positive"),
+        CheckConstraint("kind IN ('income', 'expense')", name="ck_recurring_payments_kind"),
         CheckConstraint(
             "frequency IN ('weekly', 'monthly', 'yearly')",
             name="ck_recurring_payments_frequency",
@@ -47,6 +48,9 @@ class RecurringPayment(Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
     category: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    kind: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="expense", server_default=text("'expense'")
+    )
     frequency: Mapped[str] = mapped_column(String(10), nullable=False)
     interval: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default=text("1")
