@@ -29,6 +29,23 @@ logger = logging.getLogger(__name__)
 POLL_INTERVAL_SECONDS = 300
 
 
+async def _acquire_event_lock(session, event_key: str) -> bool:
+    """Acquire a transaction-scoped PostgreSQL lock for one notification event.
+
+    The lock is held until the delivery ledger is committed. A second worker
+    skips the same event while the first worker is sending it, preventing
+    concurrent duplicate Telegram messages.
+    """
+    acquired = await session.scalar(
+        select(
+            func.pg_try_advisory_xact_lock(
+                func.hashtextextended(event_key, 0)
+            )
+        )
+    )
+    return bool(acquired)
+
+
 async def dispatch_due_payment_reminders(bot: Bot) -> int:
     """Send due-payment reminders once per user, payment and due date."""
     sent_count = 0
@@ -72,6 +89,12 @@ async def dispatch_due_payment_reminders(bot: Bot) -> int:
                     event_key = (
                         f"payment-reminder:{payment.id}:{payment.next_due_date.isoformat()}"
                     )
+                    if not await _acquire_event_lock(session, event_key):
+                        continue
+                    if not await _acquire_event_lock(session, event_key):
+                        continue
+                    if not await _acquire_event_lock(session, event_key):
+                        continue
                     delivered = await session.scalar(
                         select(NotificationDelivery.id).where(
                             NotificationDelivery.user_id == user.id,
