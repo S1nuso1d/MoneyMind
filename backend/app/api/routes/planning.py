@@ -82,8 +82,10 @@ def period_bounds(anchor: date, period: str, on_date: date) -> tuple[date, date]
     return add_months(anchor, cycles), add_months(anchor, cycles + 1) - timedelta(days=1)
 
 
-async def budget_read(item: Budget, user: User, session: AsyncSession) -> BudgetRead:
-    period_start, end = period_bounds(item.starts_on, item.period, date.today())
+async def budget_read(
+    item: Budget, user: User, session: AsyncSession, *, as_of: date | None = None
+) -> BudgetRead:
+    period_start, end = period_bounds(item.starts_on, item.period, as_of or date.today())
     query = select(func.coalesce(func.sum(Transaction.amount), 0)).join(Account, Account.id == Transaction.account_id).where(
         Account.user_id == user.id, Transaction.kind == "expense", Transaction.category == item.category,
         Account.currency == item.currency, Transaction.occurred_at >= datetime.combine(period_start, datetime.min.time(), tzinfo=UTC),
