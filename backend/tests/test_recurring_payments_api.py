@@ -123,10 +123,10 @@ def test_advance_due_date_preserves_original_month_and_year_anchors():
         date(2024, 2, 29), "yearly", 1, anchor_day=29, anchor_month=2
     )
     leap = advance_due_date(
-        non_leap, "yearly", 1, anchor_day=29, anchor_month=2
+        non_leap, "yearly", 3, anchor_day=29, anchor_month=2
     )
     assert non_leap == date(2025, 2, 28)
-    assert leap == date(2026, 2, 28)
+    assert leap == date(2028, 2, 29)
 
 
 def test_list_recurring_payments_returns_owned_rows(user):
@@ -199,6 +199,7 @@ def test_update_recurring_payment_changes_fields(user):
     try:
         response = client.patch(f"/api/v1/recurring-payments/{item.id}", json={
             "name": "Квартира", "amount": "27000", "is_active": False,
+            "next_due_date": "2027-01-31",
         })
     finally:
         app.dependency_overrides.clear()
@@ -206,7 +207,9 @@ def test_update_recurring_payment_changes_fields(user):
     assert response.json()["name"] == "Квартира"
     assert response.json()["is_active"] is False
     assert item.amount == Decimal("27000")
-    assert item.anchor_day == item.next_due_date.day
+    assert item.next_due_date == date(2027, 1, 31)
+    assert item.anchor_day == 31
+    assert item.anchor_month == 1
 
 
 def test_update_recurring_payment_can_change_account(user):
