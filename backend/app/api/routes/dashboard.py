@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import case, func, select
@@ -8,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.dependencies import get_current_telegram_user
 from app.db.session import get_db_session
 from app.models import Account, Transaction, User
-from app.schemas.dashboard import AccountDashboardSummary, DashboardSummary
+from app.schemas.dashboard import AccountDashboardSummary, CategorySpending, DashboardSummary
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -97,3 +98,51 @@ async def get_dashboard_summary(
         for row in rows
     ]
     return DashboardSummary(accounts=accounts)
+
+
+@router.get(
+    "/spending-by-category",
+    response_model=list[CategorySpending],
+    summary="Get current-month expenses grouped by category",
+)
+async def get_spending_by_category(
+    user: CurrentUser,
+    session: DatabaseSession,
+    account_id: UUID | None = None,
+) -> list[CategorySpending]:
+    """Return real expense totals, keeping account currencies separate."""
+    now = datetime.now(UTC)
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    category_label = func.coalesce(Transaction.category, "Без категории")
+    statement = (
+        select(
+            Transaction.account_id,
+            category_label,
+            Account.currency,
+            func.sum(Transaction.amount),
+        )
+        .join(Account, Transaction.account_id == Account.id)
+        .where(
+            Account.user_id == user.id,
+            Transaction.kind == "expense",
+            Transaction.occurred_at >= month_start,
+        )
+    )
+    if account_id is not None:
+        statement = statement.where(Account.id == account_id)
+
+    statement = statement.group_by(
+        Transaction.account_id,
+        category_label,
+        Account.currency,
+    ).order_by(func.sum(Transaction.amount).desc(), category_label)
+    rows = (await session.execute(statement)).all()
+    return [
+        CategorySpending(
+            account_id=row[0],
+            category=row[1],
+            currency=row[2],
+            amount=row[3],
+        )
+        for row in rows
+    ]
