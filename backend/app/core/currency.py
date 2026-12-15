@@ -168,14 +168,20 @@ async def get_cached_exchange_rates(
         )
 
 
-async def get_conversion_rate(source: str, target: str) -> Decimal | None:
-    """Return units of source currency per one target currency unit."""
+async def get_conversion_rate(
+    session: AsyncSession,
+    source: str,
+    target: str,
+) -> Decimal | None:
+    """Return cached units of source currency per one target currency unit."""
     normalized_source = source.strip().upper()
     normalized_target = target.strip().upper()
     if normalized_source == normalized_target:
         return Decimal("1")
     try:
-        _, rates = await fetch_exchange_rates(normalized_target, [normalized_source])
+        _, rates, _ = await get_cached_exchange_rates(
+            session, normalized_target, [normalized_source]
+        )
     except CurrencyRateError:
         return None
     return rates.get(normalized_source)
