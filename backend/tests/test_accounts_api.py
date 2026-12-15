@@ -123,6 +123,22 @@ def test_create_first_account_sets_display_currency() -> None:
     assert session.committed is True
 
 
+def test_create_account_rejects_opening_balance_beyond_currency_precision() -> None:
+    user = SimpleNamespace(id=uuid4(), telegram_id=12345, display_currency="RUB")
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+
+    try:
+        response = client.post(
+            "/api/v1/accounts",
+            json={"name": "JPY cash", "currency": "JPY", "opening_balance": "100.50"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+    assert "JPY supports at most 0 decimal places" in response.json()["detail"]
+
+
 def test_creating_additional_account_preserves_display_currency() -> None:
     user = SimpleNamespace(id=uuid4(), telegram_id=12345, display_currency="EUR")
     session = FakeSession([], scalar_values=[None, uuid4()])
