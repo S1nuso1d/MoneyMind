@@ -41,7 +41,13 @@ async def update_onboarding_status(
     user: CurrentUser,
     session: DatabaseSession,
 ) -> OnboardingStatusRead:
-    user.onboarding_completed_at = datetime.now(UTC) if payload.completed else None
+    if payload.completed:
+        # Keep the original completion time when the request is repeated.
+        if user.onboarding_completed_at is None:
+            user.onboarding_completed_at = datetime.now(UTC)
+    else:
+        user.onboarding_completed_at = None
+
     await session.commit()
     await session.refresh(user)
     return serialize_status(user)
