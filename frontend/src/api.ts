@@ -43,6 +43,27 @@ export type DashboardSummary = {
   accounts: AccountSummary[];
 };
 
+export type ApiPreferences = { display_currency: string };
+export type ApiExchangeRates = { base: string; date: string; rates: Record<string, number> };
+export type ApiRecurringPayment = {
+  id: string; account_id: string; account_name: string; currency: string; name: string;
+  amount: string; category: string | null; frequency: "weekly" | "monthly" | "yearly";
+  interval: number; next_due_date: string; timezone: string; is_active: boolean;
+};
+export type ApiRecurringForecast = {
+  days: number;
+  items: { recurring_payment_id: string; name: string; amount: string; currency: string; due_date: string; overdue: boolean }[];
+  totals: { currency: string; amount: string }[];
+};
+export type CreateRecurringPaymentPayload = {
+  account_id: string; name: string; amount: string; category: string | null;
+  frequency: "weekly" | "monthly" | "yearly"; interval: number; next_due_date: string; timezone: string;
+};
+
+type UpdateRecurringPayment = Partial<Omit<CreateRecurringPaymentPayload, "category">> & {
+  category?: string | null; is_active?: boolean;
+};
+
 type CreateTransaction = {
   account_id: string;
   kind: "income" | "expense";
@@ -134,6 +155,20 @@ export const moneyApi = {
   createAccount: (payload: CreateAccountPayload) =>
     request<ApiAccount>("/accounts", { method: "POST", body: JSON.stringify(payload) }),
   getDashboard: () => request<DashboardSummary>("/dashboard/summary"),
+  getPreferences: () => request<ApiPreferences>("/settings/preferences"),
+  updatePreferences: (display_currency: string) =>
+    request<ApiPreferences>("/settings/preferences", { method: "PATCH", body: JSON.stringify({ display_currency }) }),
+  getExchangeRates: (base: string, symbols: string) =>
+    request<ApiExchangeRates>(`/settings/exchange-rates?base=${encodeURIComponent(base)}&symbols=${encodeURIComponent(symbols)}`),
+  getRecurringPayments: () => request<ApiRecurringPayment[]>("/recurring-payments"),
+  getRecurringForecast: (days = 30) => request<ApiRecurringForecast>(`/recurring-payments/forecast?days=${days}`),
+  createRecurringPayment: (payload: CreateRecurringPaymentPayload) =>
+    request<ApiRecurringPayment>("/recurring-payments", { method: "POST", body: JSON.stringify(payload) }),
+  updateRecurringPayment: (id: string, payload: UpdateRecurringPayment) =>
+    request<ApiRecurringPayment>(`/recurring-payments/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteRecurringPayment: (id: string) => request<void>(`/recurring-payments/${id}`, { method: "DELETE" }),
+  markRecurringPaymentPaid: (id: string) =>
+    request<{ transaction_id: string; next_due_date: string }>(`/recurring-payments/${id}/pay`, { method: "POST" }),
   getSpendingByCategory: (accountId?: string) => {
     const query = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
     return request<ApiSpendingCategory[]>(`/dashboard/spending-by-category${query}`);

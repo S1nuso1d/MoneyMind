@@ -137,3 +137,50 @@ button, .panel, .metric-card, .balance-card, .account-card, .budget-card {
 .setup-footnote{font-size:10px;line-height:1.55;color:#7f8d83;text-align:center;margin-top:14px}
 .setup-error{font-size:11px;color:#efa49a;margin:12px 0 0}
 @media(max-width:560px){.setup-wrap{min-height:calc(100dvh - 160px);padding:10px 0}.setup-card{padding:22px 18px}.setup-card h1{font-size:22px}}
+
+
+/* Currency settings and recurring financial commitments */
+.settings-currency-select { max-width: 150px; }
+.settings-submit { display: flex; justify-content: flex-end; padding-top: 16px; }
+.status-error { color: #efa49a; background: #3a2624; }
+.recurring-layout { display: grid; grid-template-columns: minmax(260px, .85fr) minmax(0, 1.5fr); gap: 14px; align-items: start; }
+.recurring-form { display: flex; flex-direction: column; }
+.recurring-form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, .55fr); gap: 10px; }
+.recurring-form-grid .field-label { min-width: 0; }
+.recurring-submit { width: 100%; margin-top: 20px; }
+.recurring-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 16px 0; border-bottom: 1px solid #2a352e; }
+.recurring-item:last-child { border-bottom: 0; }
+.recurring-item-main { display: grid; gap: 5px; min-width: 0; }
+.recurring-item-main strong { color: #e8f0e9; font-size: 12px; }
+.recurring-item-main span,.recurring-item-main small,.recurring-item-side span { color: #89978d; font-size: 10px; }
+.recurring-item-side { display: grid; align-content: start; justify-items: end; gap: 5px; }
+.recurring-item-side strong { color: #dce9dd; font-size: 13px; }
+.recurring-item-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 7px; }
+.recurring-item-actions button { min-height: 32px; font-size: 10px; padding: 0 10px; }
+.recurring-paused { opacity: .58; }
+.recurring-forecast { margin-top: 14px; }
+.recurring-summary { margin-bottom: 14px; }
+@media(max-width:850px) { .recurring-layout { grid-template-columns: 1fr; } }
+@media(max-width:560px) {
+  .recurring-item { grid-template-columns: minmax(0, 1fr) auto; }
+  .recurring-item-actions { justify-content: stretch; flex-wrap: wrap; }
+  .recurring-item-actions button { flex: 1; }
+  .recurring-item-actions .row-action { flex: 0 0 34px; }
+  .settings-currency-select { max-width: 115px; }
+}
+
+/* Keep the expense donut fully inside its responsive card on narrow screens. */
+.spending-panel { min-width: 0; overflow: visible; }
+.donut-wrap { position: relative; width: min(100%, 320px); height: 270px; min-height: 270px; margin: 0 auto; overflow: visible; flex: 0 0 auto; }
+.donut-wrap .recharts-responsive-container,.donut-wrap .recharts-wrapper,.donut-wrap .recharts-surface { overflow: visible; }
+@media(max-width:850px) {
+  .spending-panel { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .donut-wrap { width: 100%; max-width: 320px; }
+}
+@media(max-width:560px) {
+  .spending-panel { grid-template-columns: minmax(0, 1fr); }
+  .spending-panel .panel-heading { grid-column: auto; }
+  .donut-wrap { width: 100%; max-width: 320px; height: 250px; min-height: 250px; }
+}
+
+.recurring-cancel { width: 100%; margin-top: 8px; }
