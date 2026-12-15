@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_telegram_user
+from app.core.currency_codes import validate_currency_amount
 from app.db.session import get_db_session
 from app.models import (
     Account,
@@ -203,6 +204,10 @@ async def update_budget(budget_id: UUID, payload: BudgetUpdate, user: CurrentUse
             raise HTTPException(404, "Account not found.")
         if account.currency != currency:
             raise HTTPException(422, "Budget currency must match the selected account currency.")
+    try:
+        validate_currency_amount(changes.get("amount", item.amount), currency)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     for key, value in changes.items():
         setattr(item, key, value)
     try:
@@ -323,6 +328,10 @@ async def contribute_to_goal(goal_id: UUID, payload: ContributionCreate, user: C
         )
         or ZERO
     )
+    try:
+        validate_currency_amount(payload.amount, goal.currency)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     if current + payload.amount > goal.target_amount:
         raise HTTPException(422, "Contribution exceeds the remaining goal amount.")
     session.add(GoalContribution(goal_id=goal.id, user_id=user.id, **payload.model_dump()))
@@ -409,7 +418,15 @@ async def update_liability(
     )
     if row is None:
         raise HTTPException(404, "Liability not found.")
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    try:
+        validate_currency_amount(
+            changes.get("amount", row.amount),
+            changes.get("currency", row.currency),
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    for key, value in changes.items():
         setattr(row, key, value)
     await session.commit()
     await session.refresh(row)
