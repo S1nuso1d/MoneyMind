@@ -88,7 +88,7 @@ def test_update_preferences_persists_display_currency():
     assert session.committed is True
 
 
-@pytest.mark.parametrize("payload", [{}, {"display_currency": "US"}, {"display_currency": "usd"}])
+@pytest.mark.parametrize("payload", [{}, {"display_currency": "US"}, {"display_currency": "ZZZ"}])
 def test_update_preferences_rejects_invalid_currency(payload):
     user = SimpleNamespace(id="user-id", display_currency="RUB")
     app.dependency_overrides[get_current_telegram_user] = override_user(user)
@@ -143,6 +143,15 @@ def test_exchange_rates_returns_one_for_base_currency_without_network():
 
 def test_exchange_rates_rejects_invalid_symbols():
     response = client.get("/api/v1/settings/exchange-rates?base=RUB&symbols=xx!")
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["base=ZZZ&symbols=EUR", "base=RUB&symbols=ZZZ", "base=usd&symbols=EUR"],
+)
+def test_exchange_rates_rejects_non_iso_currency_codes(query):
+    response = client.get(f"/api/v1/settings/exchange-rates?{query}")
     assert response.status_code == 422
 
 
