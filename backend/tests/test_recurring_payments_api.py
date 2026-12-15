@@ -302,6 +302,25 @@ def test_forecast_includes_one_overdue_occurrence(user):
     assert response.json()["items"][0]["overdue"] is True
 
 
+def test_forecast_includes_only_one_overdue_occurrence_for_old_schedule(user):
+    acc = account()
+    old_due = date.today() - timedelta(days=90)
+    item = payment(acc.id, due=old_due, frequency="monthly", interval=1)
+    session = FakeSession(execute_values=[[(item, acc)]])
+    setup_overrides(user, session)
+    try:
+        response = client.get("/api/v1/recurring-payments/forecast?days=30")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    overdue_items = [entry for entry in items if entry["overdue"]]
+    assert len(overdue_items) == 1
+    assert overdue_items[0]["due_date"] == old_due.isoformat()
+    assert all(date.fromisoformat(entry["due_date"]) >= date.today() for entry in items[1:])
+
+
 def test_forecast_rejects_invalid_horizon(user):
     session = FakeSession()
     setup_overrides(user, session)
