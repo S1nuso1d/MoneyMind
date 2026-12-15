@@ -249,7 +249,7 @@ async def history_handler(message: Message) -> None:
         if rate is None:
             amount_text = f"{transaction.amount:.4f} {account.currency}"
         else:
-            converted = transaction.amount / rate
+            converted = transaction.amount / Decimal(str(rate))
             amount_text = f"{converted:.2f} {display_currency}"
         lines.append(f"{sign}{amount_text} · {category}")
     if rate is None:
