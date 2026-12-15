@@ -87,11 +87,21 @@ async def dispatch_due_payment_reminders(bot: Bot) -> int:
                         if preferences.days_before_payment == 0
                         else f"через {preferences.days_before_payment} дн."
                     )
+                    title = (
+                        "Напоминание о поступлении"
+                        if payment.kind == "income"
+                        else "Напоминание о платеже"
+                    )
+                    instruction = (
+                        "Проверьте ожидаемое поступление."
+                        if payment.kind == "income"
+                        else "Проверьте, что на счёте достаточно средств."
+                    )
                     message = (
-                        f"⏰ Напоминание о платеже\n\n"
-                        f"{payment.name}: {payment.amount:.2f} {account.currency}\n"
-                        f"Срок: {due_label} ({day_label}).\n"
-                        "Проверьте, что на счёте достаточно средств."
+                        f"⏰ {title}\\n\\n"
+                        f"{payment.name}: {payment.amount:.2f} {account.currency}\\n"
+                        f"Срок: {due_label} ({day_label}).\\n"
+                        f"{instruction}"
                     )
                     try:
                         await bot.send_message(user.telegram_id, message)
