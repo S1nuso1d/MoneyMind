@@ -78,6 +78,11 @@ def test_validate_currency_amount_rejects_excess_precision(amount, currency, dig
         validate_currency_amount(amount, currency)
 
 
+def test_validate_currency_amount_rejects_values_beyond_decimal_context():
+    with pytest.raises(ValueError, match="exceeds supported precision"):
+        validate_currency_amount(Decimal("1e100"), "EUR")
+
+
 def test_validate_currency_amount_rejects_non_finite_values():
     with pytest.raises(ValueError, match="finite decimal"):
         validate_currency_amount(Decimal("NaN"), "EUR")
