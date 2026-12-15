@@ -35,6 +35,8 @@ class RecurringPayment(Base):
             name="ck_recurring_payments_frequency",
         ),
         CheckConstraint("interval >= 1", name="ck_recurring_payments_interval_positive"),
+        CheckConstraint("anchor_day BETWEEN 1 AND 31", name="ck_recurring_payments_anchor_day"),
+        CheckConstraint("anchor_month BETWEEN 1 AND 12", name="ck_recurring_payments_anchor_month"),
         Index("ix_recurring_payments_user_due", "user_id", "is_active", "next_due_date"),
     )
 
@@ -56,6 +58,8 @@ class RecurringPayment(Base):
         Integer, nullable=False, default=1, server_default=text("1")
     )
     next_due_date: Mapped[date] = mapped_column(Date, nullable=False)
+    anchor_day: Mapped[int] = mapped_column(Integer, nullable=False)
+    anchor_month: Mapped[int] = mapped_column(Integer, nullable=False)
     timezone: Mapped[str] = mapped_column(
         String(64), nullable=False, default="UTC", server_default=text("'UTC'")
     )
