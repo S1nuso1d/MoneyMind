@@ -178,7 +178,6 @@ async def test_transaction_handler_saves_expense(monkeypatch: pytest.MonkeyPatch
 
 
 @pytest.mark.asyncio
-@pytest.mark.asyncio
 async def test_transaction_handler_rejects_amount_beyond_account_currency_precision(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -194,6 +193,7 @@ async def test_transaction_handler_rejects_amount_beyond_account_currency_precis
     assert session.added is None
 
 
+@pytest.mark.asyncio
 async def test_transaction_handler_ignores_message_without_sender() -> None:
     msg = message("/income 10", sender_id=None)
 
