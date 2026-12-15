@@ -262,7 +262,7 @@ function App() {
               {page === "accounts" && <Accounts accounts={accounts} summaries={dashboard?.accounts ?? []} />}
               {page === "budgets" && <Budgets />}
               {page === "analytics" && <Analytics summary={dashboard} currency={primaryAccount?.currency ?? "RUB"} />}
-              {page === "settings" && <SettingsPage />}
+              {page === "settings" && <SettingsPage accounts={accounts} />}
             </>
           )}
         </div>
@@ -427,8 +427,9 @@ function Analytics({ summary, currency }: { summary: DashboardSummary | null; cu
   return <><PageHeading eyebrow="ФИНАНСОВАЯ КАРТИНА" title="Аналитика" description="Показатели рассчитаны по реальным операциям основного счёта." /><div className="analytics-kpis"><div className="panel"><span>Доходы за месяц</span><strong className="positive">{money(income, currency)}</strong></div><div className="panel"><span>Расходы за месяц</span><strong>{money(expenses, currency)}</strong></div><div className="panel"><span>Разница</span><strong className={savings >= 0 ? "positive" : ""}>{money(savings, currency)}</strong><small>{income > 0 ? `Доля доходов: ${savingsRate.toFixed(1)}%` : "Нет доходов за текущий месяц"}</small></div></div><div className="panel analytics-chart-panel"><div className="panel-heading"><div><h3>Динамика финансов</h3><p>Исторический график появится после накопления данных за несколько месяцев.</p></div></div><div className="empty-state">Пока недостаточно истории для достоверного графика.</div></div></>;
 }
 
-function SettingsPage() {
-  return <><PageHeading eyebrow="ПЕРСОНАЛИЗАЦИЯ" title="Настройки" description="Настройте MoneyMind под себя." /><div className="panel settings-list"><div className="settings-item"><div><strong>Основная валюта</strong><span>Валюта отображения сумм</span></div><select className="text-input compact-select" defaultValue="EUR"><option>EUR</option><option>USD</option><option>RUB</option></select></div><div className="settings-item"><div><strong>Уведомления</strong><span>Напоминания и важные события</span></div><span className="status-pill">Скоро</span></div><div className="settings-item"><div><strong>Экспорт данных</strong><span>Выгрузка истории операций</span></div><button className="button-secondary" disabled><Download size={15} /> Скоро</button></div><div className="settings-item"><div><strong>Безопасность</strong><span>Подключение Telegram и управление сессиями</span></div><ShieldCheck size={19} className="muted-icon" /></div></div></>;
+function SettingsPage({ accounts }: { accounts: ApiAccount[] }) {
+  const currencies = [...new Set(accounts.map((account) => account.currency))];
+  return <><PageHeading eyebrow="ПЕРСОНАЛИЗАЦИЯ" title="Настройки" description="Настройте MoneyMind под себя." /><div className="panel settings-list"><div className="settings-item"><div><strong>Валюты счетов</strong><span>Каждый счёт хранит сумму в своей валюте</span></div><strong>{currencies.join(", ") || "—"}</strong></div><div className="settings-item"><div><strong>Конвертация валют</strong><span>Единая валюта отображения и пересчёт по курсу будут добавлены следующим этапом.</span></div><span className="status-pill">В разработке</span></div><div className="settings-item"><div><strong>Уведомления</strong><span>Напоминания и важные события</span></div><span className="status-pill">Скоро</span></div><div className="settings-item"><div><strong>Экспорт данных</strong><span>Выгрузка истории операций</span></div><button className="button-secondary" disabled><Download size={15} /> Скоро</button></div><div className="settings-item"><div><strong>Безопасность</strong><span>Подключение Telegram и управление сессиями</span></div><ShieldCheck size={19} className="muted-icon" /></div></div></>;
 }
 
 export default App;
