@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramAPIError
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.routes.planning import (
@@ -21,6 +21,7 @@ from app.models import (
     NotificationDelivery,
     NotificationPreference,
     RecurringPayment,
+    Transaction,
     User,
 )
 
@@ -69,8 +70,7 @@ async def dispatch_due_payment_reminders(bot: Bot) -> int:
 
                 for payment, account in payments:
                     event_key = (
-                        f"payment-reminder:{payment.id}:{payment.next_due_date.isoformat()}:"
-                        f"{preferences.days_before_payment}"
+                        f"payment-reminder:{payment.id}:{payment.next_due_date.isoformat()}"
                     )
                     delivered = await session.scalar(
                         select(NotificationDelivery.id).where(
@@ -81,6 +81,27 @@ async def dispatch_due_payment_reminders(bot: Bot) -> int:
                     if delivered is not None:
                         continue
 
+                    balance_delta = await session.scalar(
+                        select(
+                            func.coalesce(
+                                func.sum(
+                                    case(
+                                        (Transaction.kind == "income", Transaction.amount),
+                                        else_=-Transaction.amount,
+                                    )
+                                ),
+                                0,
+                            )
+                        ).where(Transaction.account_id == account.id)
+                    )
+                    current_balance = account.opening_balance + Decimal(
+                        balance_delta or 0
+                    )
+                    projected_balance = (
+                        current_balance + payment.amount
+                        if payment.kind == "income"
+                        else current_balance - payment.amount
+                    )
                     due_label = payment.next_due_date.strftime("%d.%m.%Y")
                     day_label = (
                         "сегодня"
@@ -101,6 +122,8 @@ async def dispatch_due_payment_reminders(bot: Bot) -> int:
                         f"⏰ {title}\n\n"
                         f"{payment.name}: {payment.amount:.2f} {account.currency}\n"
                         f"Срок: {due_label} ({day_label}).\n"
+                        f"Баланс сейчас: {current_balance:.2f} {account.currency}.\n"
+                        f"После события: {projected_balance:.2f} {account.currency}.\n"
                         f"{instruction}"
                     )
                     try:
