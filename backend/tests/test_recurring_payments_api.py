@@ -89,10 +89,10 @@ def setup_overrides(user, session):
     app.dependency_overrides[get_db_session] = override_session(session)
 
 
-def payment(account_id, *, due=None, active=True, frequency="monthly", interval=1):
+def payment(account_id, *, due=None, active=True, frequency="monthly", interval=1, kind="expense"):
     return SimpleNamespace(
         id=uuid4(), user_id=uuid4(), account_id=account_id, name="Аренда",
-        amount=Decimal("25000.00"), category="Жильё", kind="expense", frequency=frequency,
+        amount=Decimal("25000.00"), category="Жильё", kind=kind, frequency=frequency,
         interval=interval, next_due_date=due or date.today(), timezone="Europe/Moscow",
         is_active=active,
     )
@@ -392,3 +392,33 @@ def test_recurring_create_rejects_invalid_amount_frequency_and_interval(user):
     finally:
         app.dependency_overrides.clear()
     assert response.status_code == 422
+
+
+def test_create_recurring_income_rule(user):
+    acc = account()
+    session = FakeSession(scalar_values=[acc])
+    setup_overrides(user, session)
+    try:
+        response = client.post("/api/v1/recurring-payments", json={
+            "account_id": str(acc.id), "name": "Зарплата", "amount": "50000",
+            "kind": "income", "frequency": "monthly", "interval": 1,
+            "next_due_date": "2026-12-25", "timezone": "Europe/Moscow",
+        })
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 201
+    assert response.json()["kind"] == "income"
+    assert session.added.kind == "income"
+
+
+def test_mark_recurring_income_paid_records_income_transaction(user):
+    acc = account()
+    item = payment(acc.id, due=date(2026, 12, 20), kind="income")
+    session = FakeSession(scalar_values=[None], execute_values=[[(item, acc)]])
+    setup_overrides(user, session)
+    try:
+        response = client.post(f"/api/v1/recurring-payments/{item.id}/pay")
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 201
+    assert session.added.kind == "income"
