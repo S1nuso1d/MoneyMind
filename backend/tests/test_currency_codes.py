@@ -12,8 +12,8 @@ from app.core.currency_codes import (
     quantize_currency_amount,
 )
 from app.schemas.account import AccountCreate
-from app.schemas.preferences import PreferencesUpdate
 from app.schemas.planning import GoalCreate
+from app.schemas.preferences import PreferencesUpdate
 
 
 @pytest.mark.parametrize(
