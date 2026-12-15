@@ -74,6 +74,7 @@ function App() {
   const [exchangeRates, setExchangeRates] = useState<Record<string, number>>({});
   const [rateDate, setRateDate] = useState("");
   const [rateError, setRateError] = useState<string | null>(null);
+  const [rateStale, setRateStale] = useState(false);
   const [recurringPayments, setRecurringPayments] = useState<ApiRecurringPayment[]>([]);
   const [recurringForecast, setRecurringForecast] = useState<ApiRecurringForecast | null>(null);
 
@@ -105,11 +106,13 @@ function App() {
       let nextRates: Record<string, number> = { [preferences.display_currency]: 1 };
       let nextRateError: string | null = null;
       let nextRateDate = "";
+      let nextRateStale = false;
       if (sourceCurrencies.length) {
         try {
           const exchange = await moneyApi.getExchangeRates(preferences.display_currency, sourceCurrencies.join(","));
-          nextRates = exchange.rates;
+          nextRates = Object.fromEntries(Object.entries(exchange.rates).map(([code, rate]) => [code, Number(rate)]));
           nextRateDate = exchange.date;
+          nextRateStale = exchange.stale;
         } catch (error) {
           nextRateError = error instanceof Error ? error.message : "Не удалось загрузить курсы валют.";
         }
@@ -117,6 +120,7 @@ function App() {
       setExchangeRates(nextRates);
       setRateDate(nextRateDate);
       setRateError(nextRateError);
+      setRateStale(nextRateStale);
       setSpendingData(await moneyApi.getSpendingByCategory());
 
       const accountNames = new Map(summary.accounts.map((account) => [account.account_id, account.account_name]));
@@ -306,7 +310,7 @@ function App() {
           ) : (
             <>
               <div className="demo-notice"><ShieldCheck size={15} /><span>Данные отображаются в валюте: {displayCurrency}</span><span className="notice-dot" /></div>
-              {rateError && <div className="demo-notice notice-error"><ShieldCheck size={15} /><span>{rateError} Суммы в других валютах временно не конвертируются.</span><span className="notice-dot" /></div>}
+              {rateError && <div className="demo-notice notice-error"><ShieldCheck size={15} /><span>{rateError} Суммы в других валютах временно не конвертируются.</span><span className="notice-dot" /></div>}{!rateError && rateStale && <div className="demo-notice notice-error"><ShieldCheck size={15} /><span>Поставщик курсов временно недоступен. Используются сохранённые курсы от {rateDate}; проверьте их актуальность.</span><span className="notice-dot" /></div>}
               {page === "overview" && <Overview transactions={transactions} balance={balance} incomeThisMonth={incomeThisMonth} expensesThisMonth={expensesThisMonth} currency={displayCurrency} rates={exchangeRates} spending={spendingData} primaryAccountName="Сводно" onAdd={openAdd} onEdit={openEdit} onDelete={removeTransaction} onPage={setPage} />}
               {page === "transactions" && <Transactions items={filtered} query={query} onQuery={setQuery} onAdd={openAdd} onEdit={openEdit} onDelete={removeTransaction} accounts={accounts} onApplyFilters={applyTransactionFilters} displayCurrency={displayCurrency} rates={exchangeRates} />}
               {page === "accounts" && <Accounts accounts={accounts} summaries={dashboard?.accounts ?? []} displayCurrency={displayCurrency} rates={exchangeRates} />}
@@ -315,7 +319,7 @@ function App() {
               {page === "goals" && <FinancialGoals accounts={accounts} />}
               {page === "wealth" && <WealthPlanningPage accounts={accounts} />}
               {page === "analytics" && <Analytics summary={dashboard} displayCurrency={displayCurrency} rates={exchangeRates} />}
-              {page === "settings" && <SettingsPage accounts={accounts} displayCurrency={displayCurrency} rateDate={rateDate} rateError={rateError} onSave={async (currency) => { await moneyApi.updatePreferences(currency); await refreshData(); }} />}
+              {page === "settings" && <SettingsPage accounts={accounts} displayCurrency={displayCurrency} rateDate={rateDate} rateError={rateError} rateStale={rateStale} onSave={async (currency) => { await moneyApi.updatePreferences(currency); await refreshData(); }} />}
             </>
           )}
         </div>
@@ -599,7 +603,7 @@ function Analytics({ summary, displayCurrency, rates }: { summary: DashboardSumm
   return <><PageHeading eyebrow="ФИНАНСОВАЯ КАРТИНА" title="Аналитика" description="Показатели рассчитаны по реальным операциям всех счетов и пересчитаны в выбранную валюту." /><div className="analytics-kpis"><div className="panel"><span>Доходы за месяц</span><strong className="positive">{income === null ? "—" : money(income, displayCurrency)}</strong></div><div className="panel"><span>Расходы за месяц</span><strong>{expenses === null ? "—" : money(expenses, displayCurrency)}</strong></div><div className="panel"><span>Разница</span><strong className={savings !== null && savings >= 0 ? "positive" : ""}>{savings === null ? "—" : money(savings, displayCurrency)}</strong><small>{income !== null && income > 0 ? `Доля доходов: ${savingsRate.toFixed(1)}%` : "Нет данных для расчёта"}</small></div></div><div className="panel analytics-chart-panel"><div className="panel-heading"><div><h3>Динамика финансов</h3><p>Исторический график появится после накопления данных за несколько месяцев.</p></div></div><div className="empty-state">Пока недостаточно истории для достоверного графика.</div></div></>;
 }
 
-function SettingsPage({ accounts, displayCurrency, rateDate, rateError, onSave }: { accounts: ApiAccount[]; displayCurrency: string; rateDate: string; rateError: string | null; onSave: (currency: string) => Promise<void> }) {
+function SettingsPage({ accounts, displayCurrency, rateDate, rateError, rateStale, onSave }: { accounts: ApiAccount[]; displayCurrency: string; rateDate: string; rateError: string | null; rateStale: boolean; onSave: (currency: string) => Promise<void> }) {
   const currencies = [...new Set(["RUB", "USD", "EUR", "GBP", "KZT", "CNY", ...accounts.map((account) => account.currency)])].sort();
   const [selected, setSelected] = useState(displayCurrency);
   const [saving, setSaving] = useState(false);
@@ -612,7 +616,7 @@ function SettingsPage({ accounts, displayCurrency, rateDate, rateError, onSave }
   return <><PageHeading eyebrow="ПЕРСОНАЛИЗАЦИЯ" title="Настройки" description="Настройте отображение финансовых данных." />
     <form className="panel settings-list" onSubmit={submit}>
       <div className="settings-item"><div><strong>Валюта отображения</strong><span>Счета, операции, сводки и регулярные платежи пересчитываются в выбранную валюту. Исходные суммы не меняются.</span></div><select className="text-input settings-currency-select" value={selected} onChange={(event) => setSelected(event.target.value)}>{currencies.map((currency) => <option key={currency} value={currency}>{currency}</option>)}</select></div>
-      <div className="settings-item"><div><strong>Курс конвертации</strong><span>{rateError ?? (rateDate ? `Последнее обновление источника: ${rateDate}` : "Для счетов в выбранной валюте конвертация не требуется.")}</span></div><span className={rateError ? "status-pill status-error" : "status-pill"}>{rateError ? "Недоступен" : "Автоматически"}</span></div>
+      <div className="settings-item"><div><strong>Курс конвертации</strong><span>{rateError ?? (rateDate ? `${rateStale ? "Сохранённый курс (резервный режим): " : "Последнее обновление источника: "}${rateDate}` : "Для счетов в выбранной валюте конвертация не требуется.")}</span></div><span className={rateError || rateStale ? "status-pill status-error" : "status-pill"}>{rateError ? "Недоступен" : rateStale ? "Устаревший" : "Автоматически"}</span></div>
       <div className="settings-item"><div><strong>Валюты счетов</strong><span>Валюта каждого счёта остаётся исходной</span></div><strong>{[...new Set(accounts.map((account) => account.currency))].join(", ") || "—"}</strong></div>
       <div className="settings-item"><div><strong>Безопасность</strong><span>Подключение Telegram и управление сессиями</span></div><ShieldCheck size={19} className="muted-icon" /></div>
       <div className="settings-submit"><button className="button-primary" type="submit" disabled={saving || selected === displayCurrency}>{saving ? "Сохраняем…" : "Сохранить настройки"}</button></div>
