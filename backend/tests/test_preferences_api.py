@@ -143,3 +143,17 @@ def test_exchange_rates_reports_unsuccessful_provider_payload(monkeypatch):
     monkeypatch.setattr("app.core.currency.httpx.AsyncClient", UnsuccessfulClient)
     response = client.get("/api/v1/settings/exchange-rates?base=RUB&symbols=EUR")
     assert response.status_code == 503
+
+
+@pytest.mark.parametrize("rate", [0, -1, "NaN", "Infinity", "not-a-rate"])
+def test_exchange_rates_rejects_non_positive_or_non_finite_provider_values(monkeypatch, rate):
+    class InvalidRateClient(FakeClient):
+        payload = {
+            "result": "success",
+            "time_last_update_utc": "today",
+            "rates": {"EUR": rate},
+        }
+
+    monkeypatch.setattr("app.core.currency.httpx.AsyncClient", InvalidRateClient)
+    response = client.get("/api/v1/settings/exchange-rates?base=RUB&symbols=EUR")
+    assert response.status_code == 503
