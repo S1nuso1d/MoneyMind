@@ -12,9 +12,27 @@ from app.main import app
 client = TestClient(app)
 
 
+class FakeResult:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def scalars(self):
+        return self
+
+    def all(self):
+        return self.rows
+
+
 class FakeSession:
     def __init__(self):
         self.committed = False
+        self.rows = []
+
+    async def execute(self, statement):
+        return FakeResult(self.rows)
+
+    def add(self, instance):
+        self.rows.append(instance)
 
     async def commit(self):
         self.committed = True
@@ -33,6 +51,13 @@ def override_session(session):
     async def dependency():
         yield session
     return dependency
+
+
+@pytest.fixture(autouse=True)
+def default_database_session():
+    app.dependency_overrides[get_db_session] = override_session(FakeSession())
+    yield
+    app.dependency_overrides.clear()
 
 
 def test_get_preferences_returns_saved_display_currency():
@@ -107,13 +132,13 @@ def test_exchange_rates_returns_requested_rates(monkeypatch):
     response = client.get("/api/v1/settings/exchange-rates?base=RUB&symbols=EUR,USD")
     assert response.status_code == 200
     assert response.json()["base"] == "RUB"
-    assert response.json()["rates"] == {"EUR": 0.01, "USD": 0.011, "RUB": 1.0}
+    assert response.json()["rates"] == {"EUR": "0.01", "USD": "0.011", "RUB": "1"}
 
 
 def test_exchange_rates_returns_one_for_base_currency_without_network():
     response = client.get("/api/v1/settings/exchange-rates?base=RUB&symbols=RUB")
     assert response.status_code == 200
-    assert response.json()["rates"] == {"RUB": 1.0}
+    assert response.json()["rates"] == {"RUB": "1"}
 
 
 def test_exchange_rates_rejects_invalid_symbols():
