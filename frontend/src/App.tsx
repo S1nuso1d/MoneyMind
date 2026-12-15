@@ -18,7 +18,7 @@ type Transaction = {
   title: string;
   category: string;
   date: string;
-  amount: number;
+  amount: string;
   kind: Kind;
   icon: string;
   account: string;
@@ -41,14 +41,14 @@ const money = (value: number, currency = "RUB") => new Intl.NumberFormat("ru-RU"
   style: "currency", currency,
 }).format(value);
 
-function convertAmount(value: number, sourceCurrency: string, displayCurrency: string, rates: Record<string, number>): number | null {
+function convertAmount(value: number, sourceCurrency: string, displayCurrency: string, rates: Record<string, string>): number | null {
   if (sourceCurrency === displayCurrency) return value;
   const sourcePerDisplayUnit = rates[sourceCurrency];
   if (!sourcePerDisplayUnit || !Number.isFinite(sourcePerDisplayUnit)) return null;
   return value / sourcePerDisplayUnit;
 }
 
-function formatDisplayMoney(value: number, sourceCurrency: string, displayCurrency: string, rates: Record<string, number>): string {
+function formatDisplayMoney(value: number, sourceCurrency: string, displayCurrency: string, rates: Record<string, string>): string {
   const converted = convertAmount(value, sourceCurrency, displayCurrency, rates);
   return converted === null ? "Курс недоступен" : money(converted, displayCurrency);
 }
@@ -99,7 +99,7 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
   const [displayCurrency, setDisplayCurrency] = useState("");
-  const [exchangeRates, setExchangeRates] = useState<Record<string, number>>({});
+  const [exchangeRates, setExchangeRates] = useState<Record<string, string>>({});
   const [rateDate, setRateDate] = useState("");
   const [rateError, setRateError] = useState<string | null>(null);
   const [rateStale, setRateStale] = useState(false);
@@ -131,14 +131,14 @@ function App() {
 
       const sourceCurrencies = [...new Set(accountItems.map((account) => account.currency))]
         .filter((currency) => currency !== preferences.display_currency);
-      let nextRates: Record<string, number> = { [preferences.display_currency]: 1 };
+      let nextRates: Record<string, string> = { [preferences.display_currency]: "1" };
       let nextRateError: string | null = null;
       let nextRateDate = "";
       let nextRateStale = false;
       if (sourceCurrencies.length) {
         try {
           const exchange = await moneyApi.getExchangeRates(preferences.display_currency, sourceCurrencies.join(","));
-          nextRates = Object.fromEntries(Object.entries(exchange.rates).map(([code, rate]) => [code, Number(rate)]));
+          nextRates = { ...exchange.rates, [preferences.display_currency]: "1" };
           nextRateDate = exchange.date;
           nextRateStale = exchange.stale;
         } catch (error) {
@@ -159,7 +159,7 @@ function App() {
         title: item.description || item.category || (item.kind === "income" ? "Доход" : "Расход"),
         category: item.category || "Без категории",
         date: new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.occurred_at)),
-        amount: Number(item.amount),
+        amount: item.amount,
         kind: item.kind,
         icon: item.kind === "income" ? "💸" : "🧾",
         account: accountNames.get(item.account_id) ?? "Счёт",
@@ -201,7 +201,7 @@ function App() {
         title: item.description || item.category || (item.kind === "income" ? "Доход" : "Расход"),
         category: item.category || "Без категории",
         date: new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.occurred_at)),
-        amount: Number(item.amount),
+        amount: item.amount,
         kind: item.kind,
         icon: item.kind === "income" ? "💸" : "🧾",
         account: accountNames.get(item.account_id) ?? "Счёт",
@@ -218,10 +218,10 @@ function App() {
   const sumInDisplayCurrency = (field: "current_balance" | "income_this_month" | "expenses_this_month") => {
     if (!dashboard) return null;
     const values = dashboard.accounts.map((account) =>
-      convertAmount(Number(account[field]), account.currency, displayCurrency, exchangeRates),
+      convertAmount(account[field], account.currency, displayCurrency, exchangeRates),
     );
     if (values.some((value) => value === null)) return null;
-    return values.reduce<number>((total, value) => total + (value ?? 0), 0);
+    return values.reduce<string>((total, value) => decimalAdd(total, value ?? "0"), "0");
   };
   const balance = sumInDisplayCurrency("current_balance");
   const incomeThisMonth = sumInDisplayCurrency("income_this_month");
@@ -423,18 +423,18 @@ function PageHeading({ eyebrow, title, description, action }: { eyebrow: string;
   return <div className="page-heading"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{description}</p></div>{action}</div>;
 }
 
-function Overview({ transactions, balance, incomeThisMonth, expensesThisMonth, currency, rates, spending, primaryAccountName, onAdd, onEdit, onDelete, onPage }: { transactions: Transaction[]; balance: number | null; incomeThisMonth: number | null; expensesThisMonth: number | null; currency: string; rates: Record<string, number>; spending: ApiSpendingCategory[]; primaryAccountName: string; onAdd: (kind?: Kind) => void; onEdit: (item: Transaction) => void; onDelete: (item: Transaction) => void; onPage: (page: Page) => void }) {
+function Overview({ transactions, balance, incomeThisMonth, expensesThisMonth, currency, rates, spending, primaryAccountName, onAdd, onEdit, onDelete, onPage }: { transactions: Transaction[]; balance: string | null; incomeThisMonth: string | null; expensesThisMonth: string | null; currency: string; rates: Record<string, string>; spending: ApiSpendingCategory[]; primaryAccountName: string; onAdd: (kind?: Kind) => void; onEdit: (item: Transaction) => void; onDelete: (item: Transaction) => void; onPage: (page: Page) => void }) {
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Доброе утро" : hour < 18 ? "Добрый день" : "Добрый вечер";
-  const grouped = new Map<string, number>();
+  const grouped = new Map<string, string>();
   for (const item of spending) {
-    const value = convertAmount(Number(item.amount), item.currency, currency, rates);
-    if (value !== null) grouped.set(item.category, (grouped.get(item.category) ?? 0) + value);
+    const value = convertAmount(item.amount, item.currency, currency, rates);
+    if (value !== null) grouped.set(item.category, decimalAdd(grouped.get(item.category) ?? "0", value));
   }
   const chartData = [...grouped.entries()].map(([category, value], index) => ({
-    category, value, color: categoryColors[index % categoryColors.length],
+    category, value: decimalToNumber(value), exactValue: value, color: categoryColors[index % categoryColors.length],
   }));
-  const totalSpending = chartData.reduce((sum, item) => sum + item.value, 0);
+  const totalSpending = [...grouped.values()].reduce((sum, value) => decimalAdd(sum, value), "0");
   return <>
     <PageHeading eyebrow={new Date().toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" }).toUpperCase()} title={greeting} description="Актуальная картина ваших финансов." action={<button className="button-primary" onClick={() => onAdd("expense")}><Plus size={17} /> Новая операция</button>} />
     <section className="summary-grid">
@@ -455,11 +455,11 @@ function Overview({ transactions, balance, incomeThisMonth, expensesThisMonth, c
   </>;
 }
 
-function TransactionRows({ items, onEdit, onDelete, displayCurrency, rates }: { items: Transaction[]; onEdit: (item: Transaction) => void; onDelete: (item: Transaction) => void; displayCurrency: string; rates: Record<string, number> }) {
+function TransactionRows({ items, onEdit, onDelete, displayCurrency, rates }: { items: Transaction[]; onEdit: (item: Transaction) => void; onDelete: (item: Transaction) => void; displayCurrency: string; rates: Record<string, string> }) {
   return <div className="transaction-list">{items.map((item) => <div className="transaction-row" key={item.id}><div className="transaction-symbol">{item.icon}</div><div className="transaction-main"><strong>{item.title}</strong><span>{item.category} · {item.date}</span></div><div className="transaction-account">{item.account}</div><strong className={`transaction-amount ${item.kind === "income" ? "positive" : ""}`}>{item.kind === "income" ? "+" : "−"}{formatDisplayMoney(item.amount, item.currency, displayCurrency, rates)}</strong><div className="transaction-actions"><button type="button" className="row-action" aria-label="Редактировать операцию" title="Редактировать" onClick={() => onEdit(item)}><Pencil size={14} /></button><button type="button" className="row-action danger-action" aria-label="Удалить операцию" title="Удалить" onClick={() => onDelete(item)}><Trash2 size={14} /></button></div></div>)}</div>;
 }
 
-function Transactions({ items, query, onQuery, onAdd, onEdit, onDelete, accounts, onApplyFilters, displayCurrency, rates }: { items: Transaction[]; query: string; onQuery: (value: string) => void; onAdd: (kind?: Kind) => void; onEdit: (item: Transaction) => void; onDelete: (item: Transaction) => void; accounts: ApiAccount[]; onApplyFilters: (filters: TransactionFilters) => void; displayCurrency: string; rates: Record<string, number> }) {
+function Transactions({ items, query, onQuery, onAdd, onEdit, onDelete, accounts, onApplyFilters, displayCurrency, rates }: { items: Transaction[]; query: string; onQuery: (value: string) => void; onAdd: (kind?: Kind) => void; onEdit: (item: Transaction) => void; onDelete: (item: Transaction) => void; accounts: ApiAccount[]; onApplyFilters: (filters: TransactionFilters) => void; displayCurrency: string; rates: Record<string, string> }) {
   const [accountId, setAccountId] = useState("");
   const [kindFilter, setKindFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
@@ -498,10 +498,10 @@ function Transactions({ items, query, onQuery, onAdd, onEdit, onDelete, accounts
     <div className="table-heading"><span>ОПЕРАЦИЯ</span><span>СЧЁТ</span><span>СУММА</span></div><TransactionRows items={items} onEdit={onEdit} onDelete={onDelete} displayCurrency={displayCurrency} rates={rates} />{items.length === 0 && <div className="empty-state">Операции не найдены</div>}</div></>;
 }
 
-function Accounts({ accounts, summaries, displayCurrency, rates }: { accounts: ApiAccount[]; summaries: DashboardSummary["accounts"]; displayCurrency: string; rates: Record<string, number> }) {
+function Accounts({ accounts, summaries, displayCurrency, rates }: { accounts: ApiAccount[]; summaries: DashboardSummary["accounts"]; displayCurrency: string; rates: Record<string, string> }) {
   return <><PageHeading eyebrow="ВАШИ ДЕНЬГИ" title="Счета" description="Счета, которые подключены к вашему финансовому пространству." /><div className="account-grid">{accounts.map((account) => {
     const summary = summaries.find((item) => item.account_id === account.account_id);
-    const balance = Number(summary?.current_balance ?? account.opening_balance);
+    const balance = summary?.current_balance ?? account.opening_balance;
     return <div className="account-card primary-account" key={account.account_id}>
       <div className="account-card-top"><div className="account-chip"><Wallet size={19} /></div><span>СЧЁТ <Ellipsis size={18} /></span></div>
       <div className="account-number">{account.name}</div>
@@ -608,9 +608,9 @@ function Budgets({ accounts, onChanged }: { accounts: ApiAccount[]; onChanged: (
       <div className="panel-heading"><div><h3>Ваши бюджеты</h3><p>Данные рассчитаны по сохранённым операциям, без демонстрационных значений.</p></div></div>
       {items.length ? items.map(item => {
         const percent = Math.max(0, Number(item.usage_percent));
-        const exceeded = Number(item.spent) > Number(item.amount);
+        const exceeded = decimalCompare(item.spent, item.amount) > 0;
         return <article className="recurring-item" key={item.id}>
-          <div className="recurring-item-main"><strong>{item.category}</strong><span>{item.account_id ? accounts.find(account => account.account_id === item.account_id)?.name ?? "Счёт" : "Все счета"} · {item.period === "weekly" ? "Неделя" : item.period === "yearly" ? "Год" : "Месяц"} · {new Date(item.current_period_start + "T00:00:00").toLocaleDateString("ru-RU")}–{new Date(item.current_period_end + "T00:00:00").toLocaleDateString("ru-RU")}</span><small>Потрачено {money(Number(item.spent), item.currency)} из {money(Number(item.amount), item.currency)} · Остаток {money(Number(item.remaining), item.currency)}</small><div className="progress-track"><div className={exceeded ? "progress-fill danger" : "progress-fill"} style={{ width: `${Math.min(percent, 100)}%` }} /></div><small>{percent.toFixed(1)}% использовано{percent >= 80 ? percent >= 100 ? " · Лимит превышен" : " · Приближение к лимиту" : ""}</small></div>
+          <div className="recurring-item-main"><strong>{item.category}</strong><span>{item.account_id ? accounts.find(account => account.account_id === item.account_id)?.name ?? "Счёт" : "Все счета"} · {item.period === "weekly" ? "Неделя" : item.period === "yearly" ? "Год" : "Месяц"} · {new Date(item.current_period_start + "T00:00:00").toLocaleDateString("ru-RU")}–{new Date(item.current_period_end + "T00:00:00").toLocaleDateString("ru-RU")}</span><small>Потрачено {money(item.spent, item.currency)} из {money(item.amount, item.currency)} · Остаток {money(item.remaining, item.currency)}</small><div className="progress-track"><div className={exceeded ? "progress-fill danger" : "progress-fill"} style={{ width: `${Math.min(percent, 100)}%` }} /></div><small>{percent.toFixed(1)}% использовано{percent >= 80 ? percent >= 100 ? " · Лимит превышен" : " · Приближение к лимиту" : ""}</small></div>
           <div className="recurring-item-actions"><button type="button" className="button-secondary" onClick={() => edit(item)}>Изменить</button><button type="button" className="row-action danger-action" aria-label="Удалить бюджет" onClick={() => void remove(item.id)}><Trash2 size={15} /></button></div>
         </article>;
       }) : <div className="empty-state">Бюджеты пока не созданы. Добавьте первый лимит расходов выше.</div>}
@@ -618,20 +618,20 @@ function Budgets({ accounts, onChanged }: { accounts: ApiAccount[]; onChanged: (
   </>;
 }
 
-function Analytics({ summary, displayCurrency, rates }: { summary: DashboardSummary | null; displayCurrency: string; rates: Record<string, number> }) {
+function Analytics({ summary, displayCurrency, rates }: { summary: DashboardSummary | null; displayCurrency: string; rates: Record<string, string> }) {
   const aggregate = (field: "income_this_month" | "expenses_this_month") => {
     if (!summary) return null;
     const values = summary.accounts.map((account) =>
-      convertAmount(Number(account[field]), account.currency, displayCurrency, rates),
+      convertAmount(account[field], account.currency, displayCurrency, rates),
     );
     if (values.some((value) => value === null)) return null;
-    return values.reduce<number>((total, value) => total + (value ?? 0), 0);
+    return values.reduce<string>((total, value) => decimalAdd(total, value ?? "0"), "0");
   };
   const income = aggregate("income_this_month");
   const expenses = aggregate("expenses_this_month");
-  const savings = income === null || expenses === null ? null : income - expenses;
-  const savingsRate = income !== null && income > 0 && savings !== null ? (savings / income) * 100 : 0;
-  return <><PageHeading eyebrow="ФИНАНСОВАЯ КАРТИНА" title="Аналитика" description="Показатели рассчитаны по реальным операциям всех счетов и пересчитаны в выбранную валюту." /><div className="analytics-kpis"><div className="panel"><span>Доходы за месяц</span><strong className="positive">{income === null ? "—" : money(income, displayCurrency)}</strong></div><div className="panel"><span>Расходы за месяц</span><strong>{expenses === null ? "—" : money(expenses, displayCurrency)}</strong></div><div className="panel"><span>Разница</span><strong className={savings !== null && savings >= 0 ? "positive" : ""}>{savings === null ? "—" : money(savings, displayCurrency)}</strong><small>{income !== null && income > 0 ? `Доля доходов: ${savingsRate.toFixed(1)}%` : "Нет данных для расчёта"}</small></div></div><div className="panel analytics-chart-panel"><div className="panel-heading"><div><h3>Динамика финансов</h3><p>Исторический график появится после накопления данных за несколько месяцев.</p></div></div><div className="empty-state">Пока недостаточно истории для достоверного графика.</div></div></>;
+  const savings = income === null || expenses === null ? null : decimalSubtract(income, expenses);
+  const savingsRate = income !== null && decimalCompare(income, "0") > 0 && savings !== null ? decimalPercent(savings, income) : "0";
+  return <><PageHeading eyebrow="ФИНАНСОВАЯ КАРТИНА" title="Аналитика" description="Показатели рассчитаны по реальным операциям всех счетов и пересчитаны в выбранную валюту." /><div className="analytics-kpis"><div className="panel"><span>Доходы за месяц</span><strong className="positive">{income === null ? "—" : money(income, displayCurrency)}</strong></div><div className="panel"><span>Расходы за месяц</span><strong>{expenses === null ? "—" : money(expenses, displayCurrency)}</strong></div><div className="panel"><span>Разница</span><strong className={savings !== null && savings >= 0 ? "positive" : ""}>{savings === null ? "—" : money(savings, displayCurrency)}</strong><small>{income !== null && decimalCompare(income, "0") > 0 ? `Доля доходов: ${decimalToNumber(savingsRate).toFixed(1)}%` : "Нет данных для расчёта"}</small></div></div><div className="panel analytics-chart-panel"><div className="panel-heading"><div><h3>Динамика финансов</h3><p>Исторический график появится после накопления данных за несколько месяцев.</p></div></div><div className="empty-state">Пока недостаточно истории для достоверного графика.</div></div></>;
 }
 
 function SettingsPage({ accounts, displayCurrency, rateDate, rateError, rateStale, onSave }: { accounts: ApiAccount[]; displayCurrency: string; rateDate: string; rateError: string | null; rateStale: boolean; onSave: (currency: string) => Promise<void> }) {
@@ -659,7 +659,7 @@ function RecurringPaymentsPage({ payments, forecast, accounts, displayCurrency, 
   forecast: ApiRecurringForecast | null;
   accounts: ApiAccount[];
   displayCurrency: string;
-  rates: Record<string, number>;
+  rates: Record<string, string>;
   onCreate: (payload: CreateRecurringPaymentPayload) => Promise<void>;
   onUpdate: (id: string, payload: CreateRecurringPaymentPayload) => Promise<void>;
   onToggle: (item: ApiRecurringPayment) => Promise<void>;
@@ -685,11 +685,11 @@ function RecurringPaymentsPage({ payments, forecast, accounts, displayCurrency, 
   }, [accounts, accountId]);
 
   const converted = (forecast?.items ?? []).filter(item => item.kind === "expense").map((item) =>
-    convertAmount(Number(item.amount), item.currency, displayCurrency, rates),
+    convertAmount(item.amount, item.currency, displayCurrency, rates),
   );
   const reserve = converted.some((value) => value === null)
     ? null
-    : converted.reduce<number>((total, value) => total + (value ?? 0), 0);
+    : converted.reduce<string>((total, value) => decimalAdd(total, value ?? "0"), "0");
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -770,7 +770,7 @@ function RecurringPaymentsPage({ payments, forecast, accounts, displayCurrency, 
         <div className="panel-heading"><div><h3>Регулярные операции</h3><p>Фиксируйте событие после фактического получения или оплаты.</p></div></div>
         {payments.length ? payments.map((item) => <article className={`recurring-item ${item.is_active ? "" : "recurring-paused"}`} key={item.id}>
           <div className="recurring-item-main"><strong>{item.name}</strong><span>{item.kind === "income" ? "Доход" : "Расход"} · {item.category || "Без категории"} · {item.account_name} · {frequencyLabel(item)}</span><small>Следующий платёж: {new Date(`${item.next_due_date}T00:00:00`).toLocaleDateString("ru-RU")}</small></div>
-          <div className="recurring-item-side"><strong className={item.kind === "income" ? "positive" : ""}>{item.kind === "income" ? "+" : "−"}{formatDisplayMoney(Number(item.amount), item.currency, displayCurrency, rates)}</strong><span>{item.is_active ? "Активен" : "Приостановлен"}</span></div>
+          <div className="recurring-item-side"><strong className={item.kind === "income" ? "positive" : ""}>{item.kind === "income" ? "+" : "−"}{formatDisplayMoney(item.amount, item.currency, displayCurrency, rates)}</strong><span>{item.is_active ? "Активен" : "Приостановлен"}</span></div>
           <div className="recurring-item-actions">
             <button type="button" className="button-secondary" onClick={() => { setEditingId(item.id); setName(item.name); setAmount(item.amount); setCategory(item.category ?? ""); setKind(item.kind); setAccountId(item.account_id); setFrequency(item.frequency); setInterval(String(item.interval)); setNextDueDate(item.next_due_date); setTimezone(item.timezone); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Изменить</button>
             <button type="button" className="button-secondary" onClick={() => void onToggle(item)}>{item.is_active ? "Пауза" : "Возобновить"}</button>
@@ -783,7 +783,7 @@ function RecurringPaymentsPage({ payments, forecast, accounts, displayCurrency, 
     {forecast?.items.some((item) => item.overdue) && <div className="demo-notice notice-error"><ShieldCheck size={15} /><span>Есть просроченные регулярные платежи. Проверьте даты и отметьте оплаченные обязательства.</span></div>}
     <section className="panel recurring-forecast">
       <div className="panel-heading"><div><h3>Ближайшие события</h3><p>Прогноз на {forecast?.days ?? 30} дней. Суммы приведены к {displayCurrency}.</p></div></div>
-      {forecast?.items.length ? forecast.items.map((item, index) => <div className="info-row" key={`${item.recurring_payment_id}-${item.due_date}-${index}`}><span>{item.name} · {new Date(`${item.due_date}T00:00:00`).toLocaleDateString("ru-RU")}{item.overdue ? " · Просрочен" : ""}</span><strong className={item.kind === "income" ? "positive" : ""}>{item.kind === "income" ? "+" : "−"}{formatDisplayMoney(Number(item.amount), item.currency, displayCurrency, rates)}</strong></div>) : <div className="empty-state">На ближайшие 30 дней события не запланированы.</div>}
+      {forecast?.items.length ? forecast.items.map((item, index) => <div className="info-row" key={`${item.recurring_payment_id}-${item.due_date}-${index}`}><span>{item.name} · {new Date(`${item.due_date}T00:00:00`).toLocaleDateString("ru-RU")}{item.overdue ? " · Просрочен" : ""}</span><strong className={item.kind === "income" ? "positive" : ""}>{item.kind === "income" ? "+" : "−"}{formatDisplayMoney(item.amount, item.currency, displayCurrency, rates)}</strong></div>) : <div className="empty-state">На ближайшие 30 дней события не запланированы.</div>}
       <p className="field-hint">MoneyMind не проводит банковские операции автоматически. Кнопка «Оплачено» или «Получено» фиксирует соответствующий доход/расход в выбранном счёте и переносит дату следующего события.</p>
     </section>
   </>;
@@ -881,13 +881,13 @@ function FinancialGoals({ accounts }: { accounts: ApiAccount[] }) {
     <section className="panel recurring-list">
       <div className="panel-heading"><div><h3>Ваши цели</h3><p>Прогресс основан на истории фактических пополнений.</p></div></div>
       {goals.length ? goals.map(goal => {
-        const progress = Math.min(100, Number(goal.current_amount) / Number(goal.target_amount) * 100);
+        const progress = Math.min(100, decimalToNumber(decimalPercent(goal.current_amount, goal.target_amount)));
         return <article className="recurring-item" key={goal.id}>
           <div className="recurring-item-main">
             <strong>{goal.name}</strong>
-            <span>{money(Number(goal.current_amount), goal.currency)} из {money(Number(goal.target_amount), goal.currency)}</span>
+            <span>{money(goal.current_amount, goal.currency)} из {money(goal.target_amount, goal.currency)}</span>
             <div className="progress-track"><div className="progress-fill" style={{ width: `${progress}%` }} /></div>
-            <small>{progress.toFixed(1)}% · {goal.is_completed ? "Цель достигнута" : goal.monthly_required ? `Рекомендуемый взнос: ${money(Number(goal.monthly_required), goal.currency)} в месяц` : goal.due_date ? "Срок прошёл или цель не требует ежемесячного расчёта" : "Срок достижения не задан"}{goal.due_date ? ` · до ${new Date(goal.due_date + "T00:00:00").toLocaleDateString("ru-RU")}` : ""}</small>
+            <small>{progress.toFixed(1)}% · {goal.is_completed ? "Цель достигнута" : goal.monthly_required ? `Рекомендуемый взнос: ${money(goal.monthly_required, goal.currency)} в месяц` : goal.due_date ? "Срок прошёл или цель не требует ежемесячного расчёта" : "Срок достижения не задан"}{goal.due_date ? ` · до ${new Date(goal.due_date + "T00:00:00").toLocaleDateString("ru-RU")}` : ""}</small>
           </div>
           <div className="recurring-item-actions"><button type="button" className="button-secondary" onClick={() => setSelectedGoal(goal.id)}>Пополнить</button><button type="button" className="row-action danger-action" aria-label="Удалить цель" onClick={() => void remove(goal.id)}><Trash2 size={15} /></button></div>
         </article>;
@@ -905,7 +905,7 @@ function FinancialGoals({ accounts }: { accounts: ApiAccount[] }) {
         <button className="button-primary" type="submit" disabled={busy || goals.find(goal => goal.id === selectedGoal)?.is_completed}>{busy ? "Сохраняем…" : "Добавить пополнение"}</button>
       </form>
       <div className="panel-heading"><div><h3>История пополнений</h3><p>Все записи привязаны к выбранной цели.</p></div></div>
-      {(contributions[selectedGoal] ?? []).length ? contributions[selectedGoal].map(item => <div className="info-row" key={item.id}><span>{new Date(item.contributed_on + "T00:00:00").toLocaleDateString("ru-RU")} · {item.note || "Пополнение"}</span><strong className="positive">+{money(Number(item.amount), goals.find(goal => goal.id === selectedGoal)?.currency)}</strong></div>) : <div className="empty-state">Пополнений пока нет.</div>}
+      {(contributions[selectedGoal] ?? []).length ? contributions[selectedGoal].map(item => <div className="info-row" key={item.id}><span>{new Date(item.contributed_on + "T00:00:00").toLocaleDateString("ru-RU")} · {item.note || "Пополнение"}</span><strong className="positive">+{money(item.amount, goals.find(goal => goal.id === selectedGoal)?.currency)}</strong></div>) : <div className="empty-state">Пополнений пока нет.</div>}
     </section>}
   </>;
 }
@@ -977,19 +977,19 @@ function WealthPlanningPage({ accounts }: { accounts: ApiAccount[] }) {
     {error && <p className="setup-error">{error}</p>}
     <section className="panel recurring-list">
       <div className="panel-heading"><div><h3>Чистый капитал</h3><p>Активы минус обязательства. Разные валюты показаны отдельно, без фиктивной конвертации.</p></div></div>
-      {netWorth?.by_currency.length ? netWorth.by_currency.map(item => <div className="info-row" key={item.currency}><span>{item.currency} · Активы {money(Number(item.assets), item.currency)} · Долги {money(Number(item.liabilities), item.currency)}</span><strong className={Number(item.net_worth) >= 0 ? "positive" : "negative"}>{money(Number(item.net_worth), item.currency)}</strong></div>) : <div className="empty-state">Нет данных для расчёта капитала. Добавьте счёт или обязательство.</div>}
+      {netWorth?.by_currency.length ? netWorth.by_currency.map(item => <div className="info-row" key={item.currency}><span>{item.currency} · Активы {money(item.assets, item.currency)} · Долги {money(item.liabilities, item.currency)}</span><strong className={decimalCompare(item.net_worth, "0") >= 0 ? "positive" : "negative"}>{money(item.net_worth, item.currency)}</strong></div>) : <div className="empty-state">Нет данных для расчёта капитала. Добавьте счёт или обязательство.</div>}
     </section>
     <section className="panel recurring-list">
       <div className="panel-heading"><div><h3>Денежный поток на 90 дней</h3><p>{cashFlow ? `Период: ${new Date(cashFlow.from + "T00:00:00").toLocaleDateString("ru-RU")} — ${new Date(cashFlow.to + "T00:00:00").toLocaleDateString("ru-RU")}` : "Загрузка…"}. Прогноз учитывает регулярные доходы и расходы, а также рассчитывает ожидаемый остаток по каждому счёту.</p></div></div>
-      {cashFlow?.events.length ? cashFlow.events.map((event,index) => <div className="info-row" key={`${event.date}-${event.name}-${index}`}><span>{new Date(event.date + "T00:00:00").toLocaleDateString("ru-RU")} · {event.name} · {event.account_name}</span><strong className={event.kind === "income" ? "positive" : ""}>{event.kind === "income" ? "+" : "−"}{money(Number(event.amount), event.currency)}<small> · Баланс после события: {money(Number(event.projected_balance_after), event.currency)}</small></strong></div>) : <div className="empty-state">На выбранном горизонте нет запланированных регулярных событий.</div>}
-      {cashFlow?.balances.map(balance => <div className="info-row" key={balance.account_id}><span>{balance.account_name} · Текущий баланс {money(Number(balance.current_balance), balance.currency)}</span><strong>Прогноз на конец периода: {money(Number(balance.projected_balance), balance.currency)}</strong></div>)}
+      {cashFlow?.events.length ? cashFlow.events.map((event,index) => <div className="info-row" key={`${event.date}-${event.name}-${index}`}><span>{new Date(event.date + "T00:00:00").toLocaleDateString("ru-RU")} · {event.name} · {event.account_name}</span><strong className={event.kind === "income" ? "positive" : ""}>{event.kind === "income" ? "+" : "−"}{money(event.amount, event.currency)}<small> · Баланс после события: {money(event.projected_balance_after, event.currency)}</small></strong></div>) : <div className="empty-state">На выбранном горизонте нет запланированных регулярных событий.</div>}
+      {cashFlow?.balances.map(balance => <div className="info-row" key={balance.account_id}><span>{balance.account_name} · Текущий баланс {money(balance.current_balance, balance.currency)}</span><strong>Прогноз на конец периода: {money(balance.projected_balance, balance.currency)}</strong></div>)}
       {cashFlow?.month_end_balances.length ? <div className="panel-heading"><div><h3>Ожидаемый баланс на конец месяца</h3><p>Каждый счёт рассчитывается отдельно, в его исходной валюте.</p></div></div> : null}
-      {cashFlow?.month_end_balances.map(item => <div className="info-row" key={item.account_id + item.date}><span>{item.account_name} · {new Date(item.date + "T00:00:00").toLocaleDateString("ru-RU")}</span><strong>{money(Number(item.projected_balance), item.currency)}</strong></div>)}
+      {cashFlow?.month_end_balances.map(item => <div className="info-row" key={item.account_id + item.date}><span>{item.account_name} · {new Date(item.date + "T00:00:00").toLocaleDateString("ru-RU")}</span><strong>{money(item.projected_balance, item.currency)}</strong></div>)}
       {cashFlow && <small className="muted-copy">{cashFlow.note}</small>}
     </section>
     <section className="panel recurring-list">
       <div className="panel-heading"><div><h3>Необычные расходы</h3><p>Сравнение последних 7 дней с личным средним за предыдущие 28 дней. Это статистические сигналы, не обнаружение мошенничества.</p></div></div>
-      {anomalies?.alerts.length ? anomalies.alerts.map(item => <div className="info-row" key={item.category + item.currency}><span>{item.category} · {Number(item.increase_percent).toFixed(1)}% выше обычного</span><strong>{money(Number(item.recent_7_days), item.currency)}</strong></div>) : <div className="empty-state">Подтверждённых статистических отклонений пока нет.</div>}
+      {anomalies?.alerts.length ? anomalies.alerts.map(item => <div className="info-row" key={item.category + item.currency}><span>{item.category} · {Number(item.increase_percent).toFixed(1)}% выше обычного</span><strong>{money(item.recent_7_days, item.currency)}</strong></div>) : <div className="empty-state">Подтверждённых статистических отклонений пока нет.</div>}
     </section>
     <section className="panel recurring-form">
       <div className="panel-heading"><div><h3>{editingLiabilityId ? "Изменить обязательство" : "Обязательства и долги"}</h3><p>Учитывайте кредиты, займы и другие суммы, которые нужно вернуть.</p></div></div>
@@ -1002,7 +1002,7 @@ function WealthPlanningPage({ accounts }: { accounts: ApiAccount[] }) {
         <label className="field-label">Дата платежа (необязательно)<input className="text-input" type="date" value={dueDate} onChange={event => setDueDate(event.target.value)} /></label>
         <button className="button-primary" type="submit" disabled={busy || !accounts.length}>{busy ? "Сохраняем…" : "Добавить регулярную операцию"}</button>
       </form>
-      {liabilities.length ? liabilities.map(item => <div className="info-row" key={item.id}><span>{item.name} · {item.due_date ? new Date(item.due_date + "T00:00:00").toLocaleDateString("ru-RU") : "Без срока"} · {item.is_active ? "Активно" : "Закрыто"}</span><div className="recurring-item-actions"><strong>{money(Number(item.amount), item.currency)}</strong><button className="button-secondary" type="button" disabled={busy} onClick={() => { setEditingLiabilityId(item.id); setName(item.name); setAmount(item.amount); setCurrency(item.currency); setDueDate(item.due_date ?? ""); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Изменить</button>{item.is_active && <button className="button-secondary" type="button" disabled={busy} onClick={() => void toggleLiability(item.id,false)}>Закрыть</button>}<button className="row-action danger-action" type="button" aria-label="Удалить обязательство" disabled={busy} onClick={() => void removeLiability(item.id)}><Trash2 size={15}/></button></div></div>) : <div className="empty-state">Обязательств пока нет.</div>}
+      {liabilities.length ? liabilities.map(item => <div className="info-row" key={item.id}><span>{item.name} · {item.due_date ? new Date(item.due_date + "T00:00:00").toLocaleDateString("ru-RU") : "Без срока"} · {item.is_active ? "Активно" : "Закрыто"}</span><div className="recurring-item-actions"><strong>{money(item.amount, item.currency)}</strong><button className="button-secondary" type="button" disabled={busy} onClick={() => { setEditingLiabilityId(item.id); setName(item.name); setAmount(item.amount); setCurrency(item.currency); setDueDate(item.due_date ?? ""); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Изменить</button>{item.is_active && <button className="button-secondary" type="button" disabled={busy} onClick={() => void toggleLiability(item.id,false)}>Закрыть</button>}<button className="row-action danger-action" type="button" aria-label="Удалить обязательство" disabled={busy} onClick={() => void removeLiability(item.id)}><Trash2 size={15}/></button></div></div>) : <div className="empty-state">Обязательств пока нет.</div>}
     </section>
     {preferences && <section className="panel settings-list">
       <div className="panel-heading"><div><h3>Уведомления</h3><p>Настройки сохраняются в профиле. Бот проверяет сроки платежей, достижение 80% бюджета и статистически необычный рост расходов каждые 5 минут.</p></div></div>
