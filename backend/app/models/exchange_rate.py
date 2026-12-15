@@ -31,7 +31,10 @@ class ExchangeRate(Base):
             "length(quote_currency) = 3 AND quote_currency = upper(quote_currency)",
             name="ck_exchange_rates_quote_currency_format",
         ),
-        CheckConstraint("base_currency <> quote_currency", name="ck_exchange_rates_distinct_currencies"),
+        CheckConstraint(
+            "base_currency <> quote_currency",
+            name="ck_exchange_rates_distinct_currencies",
+        ),
         CheckConstraint("rate > 0", name="ck_exchange_rates_rate_positive"),
         Index(
             "ix_exchange_rates_pair_fetched",
