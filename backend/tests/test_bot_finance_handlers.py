@@ -47,7 +47,7 @@ async def test_account_handler_rejects_invalid_currency() -> None:
 
     await handlers.account_handler(msg)
 
-    assert "Проверь валюту" in msg.answer.await_args.args[0]
+    assert "ISO 4217" in msg.answer.await_args.args[0]
 
 
 @pytest.mark.asyncio
