@@ -309,7 +309,7 @@ function App() {
               {page === "transactions" && <Transactions items={filtered} query={query} onQuery={setQuery} onAdd={openAdd} onEdit={openEdit} onDelete={removeTransaction} accounts={accounts} onApplyFilters={applyTransactionFilters} displayCurrency={displayCurrency} rates={exchangeRates} />}
               {page === "accounts" && <Accounts accounts={accounts} summaries={dashboard?.accounts ?? []} displayCurrency={displayCurrency} rates={exchangeRates} />}
               {page === "recurring" && <RecurringPaymentsPage payments={recurringPayments} forecast={recurringForecast} accounts={accounts} displayCurrency={displayCurrency} rates={exchangeRates} onCreate={async (payload) => { await moneyApi.createRecurringPayment(payload); await refreshData(); }} onUpdate={async (id, payload) => { await moneyApi.updateRecurringPayment(id, payload); await refreshData(); }} onToggle={async (item) => { await moneyApi.updateRecurringPayment(item.id, { is_active: !item.is_active }); await refreshData(); }} onPay={async (item) => { await moneyApi.markRecurringPaymentPaid(item.id); await refreshData(); }} onDelete={async (item) => { if (window.confirm(`Удалить регулярный платёж «${item.name}»?`)) { await moneyApi.deleteRecurringPayment(item.id); await refreshData(); } }} />}
-              {page === "budgets" && <Budgets />}
+              {page === "budgets" && <Budgets accounts={accounts} onChanged={refreshData} />}
               {page === "analytics" && <Analytics summary={dashboard} displayCurrency={displayCurrency} rates={exchangeRates} />}
               {page === "settings" && <SettingsPage accounts={accounts} displayCurrency={displayCurrency} rateDate={rateDate} rateError={rateError} onSave={async (currency) => { await moneyApi.updatePreferences(currency); await refreshData(); }} />}
             </>
@@ -470,8 +470,112 @@ function Accounts({ accounts, summaries, displayCurrency, rates }: { accounts: A
   })}{accounts.length === 0 && <div className="add-account-card"><div className="add-account-icon"><Wallet size={21} /></div><strong>Счетов пока нет</strong><span>Создайте первый счёт командой /account в Telegram-боте.</span></div>}</div><div className="panel account-info"><h3>Сводка по счетам</h3><div className="info-row"><span>Всего счетов</span><strong>{accounts.length}</strong></div><div className="info-row"><span>Валюты счетов</span><strong>{[...new Set(accounts.map((account) => account.currency))].join(", ") || "—"}</strong></div><div className="info-row"><span>Валюта отображения</span><strong>{displayCurrency}</strong></div></div></>;
 }
 
-function Budgets() {
-  return <><PageHeading eyebrow="ПЛАНИРОВАНИЕ" title="Бюджеты" description="Здесь будут ваши реальные лимиты расходов." /><div className="panel empty-state">Бюджеты ещё не настроены. Демо-лимиты не отображаются, чтобы не смешивать примеры с вашими финансами.</div></>;
+function Budgets({ accounts, onChanged }: { accounts: ApiAccount[]; onChanged: () => Promise<void> }) {
+  const [items, setItems] = useState<Awaited<ReturnType<typeof moneyApi.getBudgets>>>([]);
+  const [category, setCategory] = useState("");
+  const [amount, setAmount] = useState("");
+  const [currency, setCurrency] = useState(accounts[0]?.currency ?? "");
+  const [accountId, setAccountId] = useState("");
+  const [period, setPeriod] = useState("monthly");
+  const [startsOn, setStartsOn] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async () => {
+    try {
+      setItems(await moneyApi.getBudgets());
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось загрузить бюджеты.");
+    }
+  };
+  useEffect(() => { void load(); }, []);
+
+  const reset = () => {
+    setCategory("");
+    setAmount("");
+    setAccountId("");
+    setPeriod("monthly");
+    setStartsOn("");
+    setEditingId(null);
+  };
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const parsed = Number(amount.replace(",", "."));
+    if (!category.trim() || !Number.isFinite(parsed) || parsed <= 0 || !currency || !startsOn) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const payload = {
+        account_id: accountId || null,
+        category: category.trim(),
+        amount: parsed.toFixed(2),
+        currency,
+        period,
+        starts_on: startsOn,
+      };
+      if (editingId) await moneyApi.updateBudget(editingId, payload);
+      else await moneyApi.createBudget(payload);
+      reset();
+      await load();
+      await onChanged();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось сохранить бюджет.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  const edit = (item: (typeof items)[number]) => {
+    setEditingId(item.id);
+    setCategory(item.category);
+    setAmount(item.amount);
+    setCurrency(item.currency);
+    setAccountId(item.account_id ?? "");
+    setPeriod(item.period);
+    setStartsOn(item.starts_on);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const remove = async (id: string) => {
+    if (!window.confirm("Удалить этот бюджет?")) return;
+    try {
+      await moneyApi.deleteBudget(id);
+      await load();
+      await onChanged();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось удалить бюджет.");
+    }
+  };
+
+  return <>
+    <PageHeading eyebrow="ПЛАНИРОВАНИЕ" title="Бюджеты" description="Устанавливайте лимиты и следите за фактическими расходами по категориям." />
+    <form className="panel recurring-form" onSubmit={submit}>
+      <div className="panel-heading"><div><h3>{editingId ? "Изменить бюджет" : "Новый бюджет"}</h3><p>Расходы учитываются только в выбранной валюте и периоде.</p></div></div>
+      <label className="field-label">Категория расходов<input className="text-input" value={category} onChange={event => setCategory(event.target.value)} maxLength={80} placeholder="Например, продукты" required /></label>
+      <div className="recurring-form-grid">
+        <label className="field-label">Лимит<input className="text-input" type="number" min="0.01" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00" required /></label>
+        <label className="field-label">Валюта<select className="text-input" value={currency} onChange={event => setCurrency(event.target.value)} required>{[...new Set(accounts.map(account => account.currency))].map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+      </div>
+      <div className="recurring-form-grid">
+        <label className="field-label">Счёт<select className="text-input" value={accountId} onChange={event => { setAccountId(event.target.value); const selected = accounts.find(account => account.account_id === event.target.value); if (selected) setCurrency(selected.currency); }}><option value="">Все счета в выбранной валюте</option>{accounts.map(account => <option key={account.account_id} value={account.account_id}>{account.name} · {account.currency}</option>)}</select></label>
+        <label className="field-label">Период<select className="text-input" value={period} onChange={event => setPeriod(event.target.value)}><option value="weekly">Неделя</option><option value="monthly">Месяц</option><option value="yearly">Год</option></select></label>
+      </div>
+      <label className="field-label">Начало периода<input className="text-input" type="date" value={startsOn} onChange={event => setStartsOn(event.target.value)} required /></label>
+      {error && <p className="setup-error">{error}</p>}
+      <div className="recurring-form-grid"><button className="button-primary" type="submit" disabled={saving || !accounts.length}>{saving ? "Сохраняем…" : editingId ? "Сохранить изменения" : "Создать бюджет"}</button>{editingId && <button className="button-secondary" type="button" onClick={reset}>Отмена</button>}</div>
+    </form>
+    <section className="panel recurring-list">
+      <div className="panel-heading"><div><h3>Ваши бюджеты</h3><p>Данные рассчитаны по сохранённым операциям, без демонстрационных значений.</p></div></div>
+      {items.length ? items.map(item => {
+        const percent = Math.max(0, Number(item.usage_percent));
+        const exceeded = Number(item.spent) > Number(item.amount);
+        return <article className="recurring-item" key={item.id}>
+          <div className="recurring-item-main"><strong>{item.category}</strong><span>{item.account_id ? accounts.find(account => account.account_id === item.account_id)?.name ?? "Счёт" : "Все счета"} · {item.period === "weekly" ? "Неделя" : item.period === "yearly" ? "Год" : "Месяц"} · с {new Date(item.starts_on + "T00:00:00").toLocaleDateString("ru-RU")}</span><small>Потрачено {money(Number(item.spent), item.currency)} из {money(Number(item.amount), item.currency)} · Остаток {money(Number(item.remaining), item.currency)}</small><div className="progress-track"><div className={exceeded ? "progress-fill danger" : "progress-fill"} style={{ width: `${Math.min(percent, 100)}%` }} /></div><small>{percent.toFixed(1)}% использовано{percent >= 80 ? percent >= 100 ? " · Лимит превышен" : " · Приближение к лимиту" : ""}</small></div>
+          <div className="recurring-item-actions"><button type="button" className="button-secondary" onClick={() => edit(item)}>Изменить</button><button type="button" className="row-action danger-action" aria-label="Удалить бюджет" onClick={() => void remove(item.id)}><Trash2 size={15} /></button></div>
+        </article>;
+      }) : <div className="empty-state">Бюджеты пока не созданы. Добавьте первый лимит расходов выше.</div>}
+    </section>
+  </>;
 }
 
 function Analytics({ summary, displayCurrency, rates }: { summary: DashboardSummary | null; displayCurrency: string; rates: Record<string, number> }) {
