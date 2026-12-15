@@ -51,7 +51,7 @@ def serialize(payment: RecurringPayment, account: Account) -> RecurringPaymentRe
     return RecurringPaymentRead(
         id=payment.id, account_id=payment.account_id, account_name=account.name,
         currency=account.currency, name=payment.name, amount=payment.amount,
-        category=payment.category, frequency=payment.frequency, interval=payment.interval,
+        category=payment.category, kind=payment.kind, frequency=payment.frequency, interval=payment.interval,
         next_due_date=payment.next_due_date, timezone=payment.timezone,
         is_active=payment.is_active,
     )
@@ -79,7 +79,7 @@ async def create_recurring_payment(
         raise HTTPException(status_code=422, detail="Unknown timezone.") from exc
     payment = RecurringPayment(
         user_id=user.id, account_id=account.id, name=payload.name, amount=payload.amount,
-        category=payload.category, frequency=payload.frequency, interval=payload.interval,
+        category=payload.category, kind=payload.kind, frequency=payload.frequency, interval=payload.interval,
         next_due_date=payload.next_due_date, timezone=payload.timezone,
     )
     session.add(payment)
@@ -159,10 +159,12 @@ async def recurring_forecast(
         occurrences = 0
         while due <= horizon and occurrences < 366:
             items.append(ForecastItem(
-                recurring_payment_id=payment.id, name=payment.name, amount=payment.amount,
-                currency=account.currency, due_date=due, overdue=due < local_today,
+                recurring_payment_id=payment.id, name=payment.name, kind=payment.kind,
+                amount=payment.amount, currency=account.currency, due_date=due,
+                overdue=due < local_today,
             ))
-            totals[account.currency] = totals.get(account.currency, 0) + payment.amount
+            if payment.kind == "expense":
+                totals[account.currency] = totals.get(account.currency, 0) + payment.amount
             due = advance_due_date(due, payment.frequency, payment.interval)
             occurrences += 1
     return RecurringForecastRead(
@@ -193,7 +195,7 @@ async def mark_recurring_payment_paid(
     except ZoneInfoNotFoundError as exc:
         raise HTTPException(status_code=422, detail="Unknown timezone.") from exc
     transaction = Transaction(
-        account_id=account.id, kind="expense", amount=payment.amount,
+        account_id=account.id, kind=payment.kind, amount=payment.amount,
         category=payment.category, description=payment.name,
         occurred_at=datetime.combine(due_date, time.min, tzinfo=zone),
         recurring_payment_id=payment.id, recurring_due_date=due_date,
