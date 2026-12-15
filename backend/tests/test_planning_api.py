@@ -129,9 +129,9 @@ def test_list_budgets_returns_spend_and_remaining(user):
     finally:
         clear()
     assert response.status_code == 200
-    assert response.json()[0]["spent"] == "125.00"
-    assert response.json()[0]["remaining"] == "375.00"
-    assert response.json()[0]["usage_percent"] == "25.00"
+    assert Decimal(response.json()[0]["spent"]) == Decimal("125")
+    assert Decimal(response.json()[0]["remaining"]) == Decimal("375")
+    assert Decimal(response.json()[0]["usage_percent"]) == Decimal("25")
 
 
 def test_create_budget_validates_owned_account_and_currency(user):
@@ -184,7 +184,7 @@ def test_update_budget_changes_limit(user):
     finally:
         clear()
     assert response.status_code == 200
-    assert response.json()["amount"] == "700.00"
+    assert Decimal(response.json()["amount"]) == Decimal("700")
 
 
 def test_update_budget_not_found(user):
@@ -236,7 +236,7 @@ def test_list_goals_and_contribution_history(user):
     finally:
         clear()
     assert listed.status_code == 200
-    assert listed.json()[0]["current_amount"] == "100.00"
+    assert Decimal(listed.json()[0]["current_amount"]) == Decimal("100")
     assert history.status_code == 200
     assert history.json()[0]["note"] == "Первый взнос"
 
@@ -291,7 +291,7 @@ def test_delete_goal(user):
 
 def test_net_worth_keeps_currencies_separate(user):
     acc = account(user)
-    session = Session(scalar=[Decimal("50")], scalars=[[acc]], execute=[[]])
+    session = Session(scalar=[Decimal("50")], execute=[[acc], []])
     setup(user, session)
     try:
         response = client.get("/api/v1/planning/net-worth")
