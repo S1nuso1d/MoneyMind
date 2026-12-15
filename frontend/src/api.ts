@@ -60,7 +60,7 @@ export type DashboardSummary = {
 };
 
 export type ApiPreferences = { display_currency: string };
-export type ApiExchangeRates = { base: string; date: string; rates: Record<string, number> };
+export type ApiExchangeRates = { base: string; date: string; rates: Record<string, string>; stale: boolean };
 export type ApiRecurringPayment = {
   id: string; account_id: string; account_name: string; currency: string; name: string;
   amount: string; category: string | null; kind: "income" | "expense"; frequency: "weekly" | "monthly" | "yearly";
