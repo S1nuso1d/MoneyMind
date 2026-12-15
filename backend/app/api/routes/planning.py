@@ -324,15 +324,44 @@ async def delete_liability(
 
 
 @router.get("/cash-flow")
-async def cash_flow(user: CurrentUser, session: DatabaseSession, days: Annotated[int, Query(ge=7, le=366)] = 90):
+async def cash_flow(
+    user: CurrentUser,
+    session: DatabaseSession,
+    days: Annotated[int, Query(ge=7, le=366)] = 90,
+):
     today = date.today()
     end = today + timedelta(days=days)
-    payments = (await session.scalars(select(RecurringPayment).where(
-        RecurringPayment.user_id == user.id, RecurringPayment.is_active.is_(True),
-        RecurringPayment.next_due_date <= end
-    ))).all()
-    accounts = {account.id: account for account in (await session.scalars(select(Account).where(Account.user_id == user.id))).all()}
-    events = []
+    payments = (
+        await session.scalars(
+            select(RecurringPayment).where(
+                RecurringPayment.user_id == user.id,
+                RecurringPayment.is_active.is_(True),
+                RecurringPayment.next_due_date <= end,
+            )
+        )
+    ).all()
+    account_rows = (
+        await session.scalars(select(Account).where(Account.user_id == user.id))
+    ).all()
+    accounts = {account.id: account for account in account_rows}
+    current_balances: dict[UUID, Decimal] = {}
+    for account in account_rows:
+        delta = await session.scalar(
+            select(
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (Transaction.kind == "income", Transaction.amount),
+                            else_=-Transaction.amount,
+                        )
+                    ),
+                    0,
+                )
+            ).where(Transaction.account_id == account.id)
+        )
+        current_balances[account.id] = account.opening_balance + Decimal(delta or ZERO)
+
+    events: list[dict[str, object]] = []
     for payment in payments:
         due = payment.next_due_date
         for _ in range(366):
@@ -340,13 +369,53 @@ async def cash_flow(user: CurrentUser, session: DatabaseSession, days: Annotated
                 break
             if due >= today:
                 account = accounts[payment.account_id]
-                events.append({"date": due, "kind": "expense", "name": payment.name,
-                               "amount": payment.amount, "currency": account.currency, "source": "recurring"})
+                events.append(
+                    {
+                        "date": due,
+                        "kind": payment.kind,
+                        "name": payment.name,
+                        "amount": payment.amount,
+                        "currency": account.currency,
+                        "account_id": account.id,
+                        "account_name": account.name,
+                        "source": "recurring",
+                    }
+                )
             from app.api.routes.recurring_payments import advance_due_date
+
             due = advance_due_date(due, payment.frequency, payment.interval)
-    events.sort(key=lambda event: event["date"])
-    return {"from": today, "to": end, "events": events,
-            "note": "Forecast includes scheduled recurring payments only; unconfirmed income is not assumed."}
+
+    events.sort(key=lambda event: (event["date"], event["kind"] != "income"))
+    projected_balances = dict(current_balances)
+    for event in events:
+        account_id = event["account_id"]
+        amount = Decimal(str(event["amount"]))
+        if event["kind"] == "income":
+            projected_balances[account_id] += amount
+        else:
+            projected_balances[account_id] -= amount
+        event["projected_balance_after"] = projected_balances[account_id]
+
+    balances = [
+        {
+            "account_id": account.id,
+            "account_name": account.name,
+            "currency": account.currency,
+            "current_balance": current_balances[account.id],
+            "projected_balance": projected_balances[account.id],
+        }
+        for account in account_rows
+    ]
+    return {
+        "from": today,
+        "to": end,
+        "events": events,
+        "balances": balances,
+        "note": (
+            "Projection starts from current account balances and applies scheduled "
+            "recurring income and expenses. Unscheduled future income is not assumed."
+        ),
+    }
 
 
 async def collect_spending_anomalies(
