@@ -9,6 +9,7 @@ import {
 import {
   Cell, Pie, PieChart, ResponsiveContainer, Tooltip,
 } from "recharts";
+import { decimalAdd, decimalCompare, decimalDivide, decimalPercent, decimalSubtract, decimalToNumber, formatMoney } from "./decimal";
 
 type Page = "overview" | "transactions" | "accounts" | "recurring" | "budgets" | "goals" | "wealth" | "analytics" | "settings";
 type Kind = "income" | "expense";
@@ -37,18 +38,20 @@ const navItems: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "analytics", label: "Аналитика", icon: Activity },
 ];
 
-const money = (value: number, currency = "RUB") => new Intl.NumberFormat("ru-RU", {
-  style: "currency", currency,
-}).format(value);
+const money = (value: string, currency = "RUB") => formatMoney(value, currency);
 
-function convertAmount(value: number, sourceCurrency: string, displayCurrency: string, rates: Record<string, string>): number | null {
+function convertAmount(value: string, sourceCurrency: string, displayCurrency: string, rates: Record<string, string>): string | null {
   if (sourceCurrency === displayCurrency) return value;
   const sourcePerDisplayUnit = rates[sourceCurrency];
-  if (!sourcePerDisplayUnit || !Number.isFinite(sourcePerDisplayUnit)) return null;
-  return value / sourcePerDisplayUnit;
+  if (!sourcePerDisplayUnit) return null;
+  try {
+    return decimalDivide(value, sourcePerDisplayUnit, currencyFractionDigits(displayCurrency));
+  } catch {
+    return null;
+  }
 }
 
-function formatDisplayMoney(value: number, sourceCurrency: string, displayCurrency: string, rates: Record<string, string>): string {
+function formatDisplayMoney(value: string, sourceCurrency: string, displayCurrency: string, rates: Record<string, string>): string {
   const converted = convertAmount(value, sourceCurrency, displayCurrency, rates);
   return converted === null ? "Курс недоступен" : money(converted, displayCurrency);
 }
@@ -631,7 +634,7 @@ function Analytics({ summary, displayCurrency, rates }: { summary: DashboardSumm
   const expenses = aggregate("expenses_this_month");
   const savings = income === null || expenses === null ? null : decimalSubtract(income, expenses);
   const savingsRate = income !== null && decimalCompare(income, "0") > 0 && savings !== null ? decimalPercent(savings, income) : "0";
-  return <><PageHeading eyebrow="ФИНАНСОВАЯ КАРТИНА" title="Аналитика" description="Показатели рассчитаны по реальным операциям всех счетов и пересчитаны в выбранную валюту." /><div className="analytics-kpis"><div className="panel"><span>Доходы за месяц</span><strong className="positive">{income === null ? "—" : money(income, displayCurrency)}</strong></div><div className="panel"><span>Расходы за месяц</span><strong>{expenses === null ? "—" : money(expenses, displayCurrency)}</strong></div><div className="panel"><span>Разница</span><strong className={savings !== null && savings >= 0 ? "positive" : ""}>{savings === null ? "—" : money(savings, displayCurrency)}</strong><small>{income !== null && decimalCompare(income, "0") > 0 ? `Доля доходов: ${decimalToNumber(savingsRate).toFixed(1)}%` : "Нет данных для расчёта"}</small></div></div><div className="panel analytics-chart-panel"><div className="panel-heading"><div><h3>Динамика финансов</h3><p>Исторический график появится после накопления данных за несколько месяцев.</p></div></div><div className="empty-state">Пока недостаточно истории для достоверного графика.</div></div></>;
+  return <><PageHeading eyebrow="ФИНАНСОВАЯ КАРТИНА" title="Аналитика" description="Показатели рассчитаны по реальным операциям всех счетов и пересчитаны в выбранную валюту." /><div className="analytics-kpis"><div className="panel"><span>Доходы за месяц</span><strong className="positive">{income === null ? "—" : money(income, displayCurrency)}</strong></div><div className="panel"><span>Расходы за месяц</span><strong>{expenses === null ? "—" : money(expenses, displayCurrency)}</strong></div><div className="panel"><span>Разница</span><strong className={savings !== null && decimalCompare(savings, "0") >= 0 ? "positive" : ""}>{savings === null ? "—" : money(savings, displayCurrency)}</strong><small>{income !== null && decimalCompare(income, "0") > 0 ? `Доля доходов: ${decimalToNumber(savingsRate).toFixed(1)}%` : "Нет данных для расчёта"}</small></div></div><div className="panel analytics-chart-panel"><div className="panel-heading"><div><h3>Динамика финансов</h3><p>Исторический график появится после накопления данных за несколько месяцев.</p></div></div><div className="empty-state">Пока недостаточно истории для достоверного графика.</div></div></>;
 }
 
 function SettingsPage({ accounts, displayCurrency, rateDate, rateError, rateStale, onSave }: { accounts: ApiAccount[]; displayCurrency: string; rateDate: string; rateError: string | null; rateStale: boolean; onSave: (currency: string) => Promise<void> }) {
