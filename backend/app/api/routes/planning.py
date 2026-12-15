@@ -120,7 +120,8 @@ async def budget_read(
     as_of: date | None = None,
     timezone_name: str = "UTC",
 ) -> BudgetRead:
-    period_start, end = period_bounds(item.starts_on, item.period, as_of or date.today())
+    local_today = datetime.now(ZoneInfo(timezone_name)).date()
+    period_start, end = period_bounds(item.starts_on, item.period, as_of or local_today)
     period_start_at = local_day_start_utc(period_start, timezone_name)
     period_end_at = local_day_start_utc(end + timedelta(days=1), timezone_name)
     query = select(func.coalesce(func.sum(Transaction.amount), 0)).join(Account, Account.id == Transaction.account_id).where(
