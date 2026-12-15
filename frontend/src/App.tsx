@@ -53,6 +53,33 @@ function formatDisplayMoney(value: number, sourceCurrency: string, displayCurren
   return converted === null ? "Курс недоступен" : money(converted, displayCurrency);
 }
 
+const currencyFractionDigits = (currency: string) => new Intl.NumberFormat("en-US", {
+  style: "currency", currency,
+}).resolvedOptions().maximumFractionDigits;
+
+function normalizeCurrencyAmount(raw: string, currency: string, allowZero = false): string {
+  const normalized = raw.trim().replace(",", ".");
+  if (!/^\d+(?:\.\d+)?$/.test(normalized)) {
+    throw new Error("Введите сумму в виде обычного десятичного числа.");
+  }
+  const [whole, fraction = ""] = normalized.split(".");
+  const significantFraction = fraction.replace(/0+$/, "");
+  const digits = currencyFractionDigits(currency);
+  if (fraction.length > 4) {
+    throw new Error("Для хранения поддерживается не более 4 знаков после запятой.");
+  }
+  if (significantFraction.length > digits) {
+    throw new Error(currency + " поддерживает не более " + digits + " знаков после запятой.");
+  }
+  if (whole.replace(/^0+(?=\d)/, "").length > 15) {
+    throw new Error("Сумма превышает допустимый размер.");
+  }
+  if (!allowZero && !/[1-9]/.test(normalized)) {
+    throw new Error("Сумма должна быть больше нуля.");
+  }
+  return normalized;
+}
+
 const categoryColors = ["#b9e769", "#83a8f4", "#d7a7f5", "#f4bd75", "#78928a", "#e58f82"];
 
 function toLocalDateTimeInput(value: Date): string {
@@ -201,17 +228,21 @@ function App() {
   const filtered = transactions.filter((item) =>
     [item.title, item.category].join(" ").toLowerCase().includes(query.toLowerCase()),
   );
+  const transactionCurrency = accounts.find(
+    (account) => account.account_id === selectedAccountId,
+  )?.currency ?? editingTransaction?.currency ?? "RUB";
+  const transactionStep = 10 ** -currencyFractionDigits(transactionCurrency);
 
   const addTransaction = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const parsed = Number(amount.replace(",", "."));
-    if (!title.trim() || !Number.isFinite(parsed) || parsed <= 0) return;
+    if (!title.trim()) return;
     setApiError(null);
     try {
+      const normalizedAmount = normalizeCurrencyAmount(amount, transactionCurrency);
       if (editingTransaction) {
         await moneyApi.updateTransaction(editingTransaction.id, {
           kind,
-          amount: parsed.toFixed(2),
+          amount: normalizedAmount,
           category: category.trim() || null,
           description: title.trim(),
           occurred_at: new Date(occurredAt).toISOString(),
@@ -224,7 +255,7 @@ function App() {
         await moneyApi.createTransaction({
           account_id: selectedAccountId,
           kind,
-          amount: parsed.toFixed(2),
+          amount: normalizedAmount,
           category: category.trim() || undefined,
           description: title.trim(),
           occurred_at: new Date(occurredAt).toISOString(),
@@ -331,7 +362,7 @@ function App() {
           <div className="segmented"><button type="button" className={kind === "expense" ? "selected expense-selected" : ""} onClick={() => setKind("expense")}><ArrowUpRight size={16} /> Расход</button><button type="button" className={kind === "income" ? "selected income-selected" : ""} onClick={() => setKind("income")}><ArrowDownLeft size={16} /> Доход</button></div>
           {!editingTransaction && <><label className="field-label" htmlFor="transaction-account">Счёт списания / зачисления</label><select id="transaction-account" className="text-input" value={selectedAccountId} onChange={(event) => setSelectedAccountId(event.target.value)} required disabled={accounts.length === 0}>{accounts.map((account) => <option key={account.account_id} value={account.account_id}>{account.name} · {account.currency}</option>)}</select></>}
           <label className="field-label">Дата и время операции</label><input className="text-input" type="datetime-local" value={occurredAt} onChange={(event) => setOccurredAt(event.target.value)} required />
-          <label className="field-label">Сумма</label><div className="amount-input"><input autoFocus type="number" min="0.01" step="0.01" placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} required /><span>{accounts.find((account) => account.account_id === selectedAccountId)?.currency ?? "—"}</span></div>
+          <label className="field-label">Сумма</label><div className="amount-input"><input autoFocus type="number" min={transactionStep} step={transactionStep} placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} required /><span>{accounts.find((account) => account.account_id === selectedAccountId)?.currency ?? "—"}</span></div>
           <label className="field-label" htmlFor="transaction-title">Название</label><input id="transaction-title" className="text-input" placeholder="Например, Продукты" value={title} onChange={(event) => setTitle(event.target.value)} required />
           <label className="field-label" htmlFor="transaction-category">Категория</label><input id="transaction-category" className="text-input" maxLength={80} placeholder="Например, Продукты" value={category} onChange={(event) => setCategory(event.target.value)} />
           {!editingTransaction && accounts.length === 0 && <p className="field-hint">У вас пока нет счетов. Создайте счёт командой /account в Telegram-боте.</p>}
@@ -354,9 +385,8 @@ function InitialSetup({ onCreate }: { onCreate: (name: string, currency: string,
     setSaving(true);
     setError(null);
     try {
-      const parsed = Number(openingBalance.replace(",", "."));
-      if (!Number.isFinite(parsed) || parsed < 0) throw new Error("Начальный баланс должен быть неотрицательным числом.");
-      await onCreate(name.trim(), currency, parsed.toFixed(4));
+      const normalizedBalance = normalizeCurrencyAmount(openingBalance, currency, true);
+      await onCreate(name.trim(), currency, normalizedBalance);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Не удалось создать счёт.");
     } finally {
@@ -380,7 +410,7 @@ function InitialSetup({ onCreate }: { onCreate: (name: string, currency: string,
         <option value="EUR">Евро (€)</option>
       </select>
       <label className="field-label" htmlFor="setup-opening-balance">Начальный баланс</label>
-      <input id="setup-opening-balance" className="text-input" type="number" min="0" step="0.0001" placeholder="0.00" value={openingBalance} onChange={(event) => setOpeningBalance(event.target.value)} required />
+      <input id="setup-opening-balance" className="text-input" type="number" min="0" step={currency ? 10 ** -currencyFractionDigits(currency) : 0.01} placeholder="0.00" value={openingBalance} onChange={(event) => setOpeningBalance(event.target.value)} required />
       {error && <p className="setup-error">{error}</p>}
       <button className="button-primary setup-submit" type="submit" disabled={saving || !name.trim() || !currency}>{saving ? "Создаём счёт…" : "Создать счёт и продолжить"} <ArrowUpRight size={16} /></button>
       <span className="setup-footnote">Никакие суммы не будут добавлены автоматически. Вы сами укажете начальный баланс счёта.</span>
@@ -511,15 +541,15 @@ function Budgets({ accounts, onChanged }: { accounts: ApiAccount[]; onChanged: (
   };
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const parsed = Number(amount.replace(",", "."));
-    if (!category.trim() || !Number.isFinite(parsed) || parsed <= 0 || !currency || !startsOn) return;
+    if (!category.trim() || !currency || !startsOn) return;
     setSaving(true);
     setError(null);
     try {
+      const normalizedAmount = normalizeCurrencyAmount(amount, currency);
       const payload = {
         account_id: accountId || null,
         category: category.trim(),
-        amount: parsed.toFixed(2),
+        amount: normalizedAmount,
         currency,
         period,
         starts_on: startsOn,
@@ -562,7 +592,7 @@ function Budgets({ accounts, onChanged }: { accounts: ApiAccount[]; onChanged: (
       <div className="panel-heading"><div><h3>{editingId ? "Изменить бюджет" : "Новый бюджет"}</h3><p>Расходы учитываются только в выбранной валюте и периоде.</p></div></div>
       <label className="field-label">Категория расходов<input className="text-input" value={category} onChange={event => setCategory(event.target.value)} maxLength={80} placeholder="Например, продукты" required /></label>
       <div className="recurring-form-grid">
-        <label className="field-label">Лимит<input className="text-input" type="number" min="0.01" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00" required /></label>
+        <label className="field-label">Лимит<input className="text-input" type="number" min={currency ? 10 ** -currencyFractionDigits(currency) : 0.01} step={currency ? 10 ** -currencyFractionDigits(currency) : 0.01} value={amount} onChange={event => setAmount(event.target.value)} placeholder="0.00" required /></label>
         <label className="field-label">Валюта<select className="text-input" value={currency} onChange={event => setCurrency(event.target.value)} required>{[...new Set(accounts.map(account => account.currency))].map(value => <option key={value} value={value}>{value}</option>)}</select></label>
       </div>
       <div className="recurring-form-grid">
@@ -665,14 +695,15 @@ function RecurringPaymentsPage({ payments, forecast, accounts, displayCurrency, 
     setSaving(true);
     setError(null);
     try {
-      const parsed = Number(amount.replace(",", "."));
-      if (!name.trim() || !Number.isFinite(parsed) || parsed <= 0 || !nextDueDate || !accountId) {
+      if (!name.trim() || !nextDueDate || !accountId) {
         throw new Error("Заполните название, счёт, сумму и дату следующего платежа.");
       }
+      const accountCurrency = accounts.find((account) => account.account_id === accountId)?.currency ?? "RUB";
+      const normalizedAmount = normalizeCurrencyAmount(amount, accountCurrency);
       const payload: CreateRecurringPaymentPayload = {
         account_id: accountId,
         name: name.trim(),
-        amount: parsed.toFixed(4),
+        amount: normalizedAmount,
         category: category.trim() || null,
         kind,
         frequency,
@@ -720,7 +751,7 @@ function RecurringPaymentsPage({ payments, forecast, accounts, displayCurrency, 
           {accounts.map((account) => <option key={account.account_id} value={account.account_id}>{account.name} · {account.currency}</option>)}
         </select>
         <label className="field-label" htmlFor="recurring-amount">Сумма</label>
-        <div className="amount-input"><input id="recurring-amount" type="number" min="0.01" step="0.0001" placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} required /><span>{accounts.find((account) => account.account_id === accountId)?.currency ?? "—"}</span></div>
+        <div className="amount-input"><input id="recurring-amount" type="number" min={10 ** -currencyFractionDigits(accounts.find((account) => account.account_id === accountId)?.currency ?? "RUB")} step={10 ** -currencyFractionDigits(accounts.find((account) => account.account_id === accountId)?.currency ?? "RUB")} placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} required /><span>{accounts.find((account) => account.account_id === accountId)?.currency ?? "—"}</span></div>
         <label className="field-label">Тип операции<select className="text-input" value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}><option value="expense">Расход</option><option value="income">Доход</option></select></label>
         <label className="field-label" htmlFor="recurring-category">Категория</label>
         <input id="recurring-category" className="text-input" placeholder="Например, Жильё или Подписки" value={category} onChange={(event) => setCategory(event.target.value)} maxLength={80} />
@@ -795,11 +826,11 @@ function FinancialGoals({ accounts }: { accounts: ApiAccount[] }) {
 
   const create = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const value = Number(target.replace(",", "."));
-    if (!name.trim() || !Number.isFinite(value) || value <= 0 || !currency) return;
+    if (!name.trim() || !currency) return;
     setBusy(true); setError(null);
     try {
-      const goal = await moneyApi.createGoal({ name: name.trim(), target_amount: value.toFixed(2), currency, due_date: dueDate || null });
+      const targetAmount = normalizeCurrencyAmount(target, currency);
+      const goal = await moneyApi.createGoal({ name: name.trim(), target_amount: targetAmount, currency, due_date: dueDate || null });
       setName(""); setTarget(""); setDueDate("");
       await load();
       setSelectedGoal(goal.id);
@@ -809,11 +840,12 @@ function FinancialGoals({ accounts }: { accounts: ApiAccount[] }) {
   };
   const contribute = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const value = Number(contributionAmount.replace(",", "."));
-    if (!selectedGoal || !Number.isFinite(value) || value <= 0 || !contributionDate) return;
+    if (!selectedGoal || !contributionDate) return;
     setBusy(true); setError(null);
     try {
-      await moneyApi.contributeGoal(selectedGoal, { amount: value.toFixed(2), contributed_on: contributionDate, note: note.trim() || null });
+      const goalCurrency = goals.find((goal) => goal.id === selectedGoal)?.currency ?? "RUB";
+      const contributionValue = normalizeCurrencyAmount(contributionAmount, goalCurrency);
+      await moneyApi.contributeGoal(selectedGoal, { amount: contributionValue, contributed_on: contributionDate, note: note.trim() || null });
       setContributionAmount(""); setNote("");
       const [rows, history] = await Promise.all([moneyApi.getGoals(), moneyApi.getGoalContributions(selectedGoal)]);
       setGoals(rows); setContributions(current => ({ ...current, [selectedGoal]: history }));
@@ -838,7 +870,7 @@ function FinancialGoals({ accounts }: { accounts: ApiAccount[] }) {
       <div className="panel-heading"><div><h3>Новая цель</h3><p>Цель хранится в одной валюте; суммы разных валют не складываются.</p></div></div>
       <label className="field-label">Название<input className="text-input" value={name} onChange={event => setName(event.target.value)} maxLength={120} placeholder="Например, резервный фонд" required /></label>
       <div className="recurring-form-grid">
-        <label className="field-label">Целевая сумма<input className="text-input" type="number" min="0.01" step="0.01" value={target} onChange={event => setTarget(event.target.value)} required /></label>
+        <label className="field-label">Целевая сумма<input className="text-input" type="number" min={10 ** -currencyFractionDigits(currency || "RUB")} step={10 ** -currencyFractionDigits(currency || "RUB")} value={target} onChange={event => setTarget(event.target.value)} required /></label>
         <label className="field-label">Валюта<select className="text-input" value={currency} onChange={event => setCurrency(event.target.value)} required>{[...new Set(accounts.map(account => account.currency))].map(value => <option key={value} value={value}>{value}</option>)}</select></label>
       </div>
       <label className="field-label">Желаемая дата достижения<input className="text-input" type="date" value={dueDate} onChange={event => setDueDate(event.target.value)} /></label>
@@ -863,7 +895,7 @@ function FinancialGoals({ accounts }: { accounts: ApiAccount[] }) {
     {selectedGoal && goals.some(goal => goal.id === selectedGoal) && <section className="panel recurring-form">
       <div className="panel-heading"><div><h3>Пополнение цели</h3><p>{goals.find(goal => goal.id === selectedGoal)?.name}</p></div></div>
       <form onSubmit={contribute}>
-        <label className="field-label">Сумма пополнения<input className="text-input" type="number" min="0.01" step="0.01" value={contributionAmount} onChange={event => setContributionAmount(event.target.value)} required /></label>
+        <label className="field-label">Сумма пополнения<input className="text-input" type="number" min={10 ** -currencyFractionDigits(goals.find((goal) => goal.id === selectedGoal)?.currency ?? "RUB")} step={10 ** -currencyFractionDigits(goals.find((goal) => goal.id === selectedGoal)?.currency ?? "RUB")} value={contributionAmount} onChange={event => setContributionAmount(event.target.value)} required /></label>
         <div className="recurring-form-grid">
           <label className="field-label">Дата<input className="text-input" type="date" value={contributionDate} onChange={event => setContributionDate(event.target.value)} required /></label>
           <label className="field-label">Комментарий<input className="text-input" value={note} onChange={event => setNote(event.target.value)} maxLength={250} placeholder="Необязательно" /></label>
@@ -908,11 +940,11 @@ function WealthPlanningPage({ accounts }: { accounts: ApiAccount[] }) {
 
   const addLiability = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const value = Number(amount.replace(",", "."));
-    if (!name.trim() || !Number.isFinite(value) || value < 0 || !currency) return;
+    if (!name.trim() || !currency) return;
     setBusy(true); setError(null);
     try {
-      const payload = { name: name.trim(), amount: value.toFixed(2), currency, due_date: dueDate || null };
+      const liabilityAmount = normalizeCurrencyAmount(amount, currency, true);
+      const payload = { name: name.trim(), amount: liabilityAmount, currency, due_date: dueDate || null };
       if (editingLiabilityId) await moneyApi.updateLiability(editingLiabilityId, payload);
       else await moneyApi.createLiability(payload);
       setName(""); setAmount(""); setDueDate(""); setEditingLiabilityId(null); await load();
@@ -963,7 +995,7 @@ function WealthPlanningPage({ accounts }: { accounts: ApiAccount[] }) {
       <form onSubmit={addLiability}>
         <label className="field-label">Название<input className="text-input" value={name} onChange={event => setName(event.target.value)} maxLength={120} required placeholder="Например, кредит" /></label>
         <div className="recurring-form-grid">
-          <label className="field-label">Остаток долга<input className="text-input" type="number" min="0" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} required /></label>
+          <label className="field-label">Остаток долга<input className="text-input" type="number" min="0" step={10 ** -currencyFractionDigits(currency || "RUB")} value={amount} onChange={event => setAmount(event.target.value)} required /></label>
           <label className="field-label">Валюта<select className="text-input" value={currency} onChange={event => setCurrency(event.target.value)} required>{[...new Set(accounts.map(account => account.currency))].map(value => <option key={value} value={value}>{value}</option>)}</select></label>
         </div>
         <label className="field-label">Дата платежа (необязательно)<input className="text-input" type="date" value={dueDate} onChange={event => setDueDate(event.target.value)} /></label>
