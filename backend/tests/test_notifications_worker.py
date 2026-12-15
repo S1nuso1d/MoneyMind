@@ -1,0 +1,170 @@
+from datetime import datetime, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
+from uuid import uuid4
+
+import pytest
+from aiogram.exceptions import TelegramAPIError
+from sqlalchemy.exc import IntegrityError
+
+from app.bot import notifications
+
+
+class Result:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def all(self):
+        return self.rows
+
+
+class FakeSession:
+    def __init__(self, result_rows, *, delivered=None, commit_error=None):
+        self.result_rows = list(result_rows)
+        self.delivered = delivered
+        self.commit_error = commit_error
+        self.added = []
+        self.committed = False
+        self.rolled_back = False
+
+    async def execute(self, statement):
+        return Result(self.result_rows.pop(0))
+
+    async def scalar(self, statement):
+        return self.delivered
+
+    def add(self, instance):
+        self.added.append(instance)
+
+    async def commit(self):
+        if self.commit_error:
+            raise self.commit_error
+        self.committed = True
+
+    async def rollback(self):
+        self.rolled_back = True
+
+
+class SessionContext:
+    def __init__(self, session):
+        self.session = session
+
+    async def __aenter__(self):
+        return self.session
+
+    async def __aexit__(self, *args):
+        return None
+
+
+class FakeBot:
+    def __init__(self, error=None):
+        self.messages = []
+        self.error = error
+
+    async def send_message(self, chat_id, text):
+        if self.error:
+            raise self.error
+        self.messages.append((chat_id, text))
+
+
+def fixture_rows(days_before=0, timezone="UTC"):
+    user = SimpleNamespace(id=uuid4(), telegram_id=123456)
+    preferences = SimpleNamespace(
+        timezone=timezone, days_before_payment=days_before,
+    )
+    due = datetime.now(ZoneInfo(timezone)).date() + timedelta(days=days_before)
+    payment = SimpleNamespace(
+        id=uuid4(), next_due_date=due, name="Аренда", amount=Decimal("25000"),
+    )
+    account = SimpleNamespace(currency="EUR")
+    return user, preferences, payment, account
+
+
+@pytest.mark.asyncio
+async def test_dispatch_sends_and_records_due_payment_reminder(monkeypatch):
+    user, preferences, payment, account = fixture_rows()
+    session = FakeSession([[(user, preferences)], [(payment, account)]])
+    monkeypatch.setattr(notifications, "AsyncSessionFactory", lambda: SessionContext(session))
+    bot = FakeBot()
+
+    sent = await notifications.dispatch_due_payment_reminders(bot)
+
+    assert sent == 1
+    assert bot.messages[0][0] == user.telegram_id
+    assert "Аренда" in bot.messages[0][1]
+    assert session.added[0].event_key.startswith("payment-reminder:")
+    assert session.committed is True
+
+
+@pytest.mark.asyncio
+async def test_dispatch_skips_already_delivered_reminder(monkeypatch):
+    user, preferences, payment, account = fixture_rows()
+    session = FakeSession([[(user, preferences)], [(payment, account)]], delivered=uuid4())
+    monkeypatch.setattr(notifications, "AsyncSessionFactory", lambda: SessionContext(session))
+    bot = FakeBot()
+
+    sent = await notifications.dispatch_due_payment_reminders(bot)
+
+    assert sent == 0
+    assert bot.messages == []
+    assert session.added == []
+
+
+@pytest.mark.asyncio
+async def test_dispatch_skips_invalid_user_timezone(monkeypatch):
+    user, preferences, _, _ = fixture_rows(timezone="Mars/Olympus")
+    session = FakeSession([[(user, preferences)]])
+    monkeypatch.setattr(notifications, "AsyncSessionFactory", lambda: SessionContext(session))
+    bot = FakeBot()
+
+    sent = await notifications.dispatch_due_payment_reminders(bot)
+
+    assert sent == 0
+    assert bot.messages == []
+
+
+@pytest.mark.asyncio
+async def test_dispatch_retries_when_telegram_rejects_delivery(monkeypatch):
+    user, preferences, payment, account = fixture_rows()
+    session = FakeSession([[(user, preferences)], [(payment, account)]])
+    monkeypatch.setattr(notifications, "AsyncSessionFactory", lambda: SessionContext(session))
+    bot = FakeBot(TelegramAPIError(method=SimpleNamespace(), message="blocked"))
+
+    sent = await notifications.dispatch_due_payment_reminders(bot)
+
+    assert sent == 0
+    assert session.added == []
+    assert session.committed is False
+
+
+@pytest.mark.asyncio
+async def test_dispatch_rolls_back_duplicate_delivery_claim(monkeypatch):
+    user, preferences, payment, account = fixture_rows()
+    session = FakeSession(
+        [[(user, preferences)], [(payment, account)]],
+        commit_error=IntegrityError("insert", {}, RuntimeError("duplicate")),
+    )
+    monkeypatch.setattr(notifications, "AsyncSessionFactory", lambda: SessionContext(session))
+    bot = FakeBot()
+
+    sent = await notifications.dispatch_due_payment_reminders(bot)
+
+    assert sent == 0
+    assert session.rolled_back is True
+
+
+@pytest.mark.asyncio
+async def test_notification_loop_propagates_cancellation(monkeypatch):
+    async def cancel_sleep(_seconds):
+        raise notifications.asyncio.CancelledError
+
+    monkeypatch.setattr(notifications.asyncio, "sleep", cancel_sleep)
+    monkeypatch.setattr(notifications, "dispatch_due_payment_reminders", _return_zero)
+
+    with pytest.raises(notifications.asyncio.CancelledError):
+        await notifications.notification_loop(FakeBot())
+
+
+async def _return_zero(_bot):
+    return 0
