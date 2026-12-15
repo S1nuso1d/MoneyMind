@@ -1,8 +1,8 @@
 from datetime import datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
-from zoneinfo import ZoneInfo
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from aiogram.exceptions import TelegramAPIError
