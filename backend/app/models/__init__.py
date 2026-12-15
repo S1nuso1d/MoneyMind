@@ -5,6 +5,7 @@ from app.models.planning import (
     FinancialGoal,
     GoalContribution,
     Liability,
+    NotificationDelivery,
     NotificationPreference,
 )
 from app.models.recurring_payment import RecurringPayment
@@ -18,6 +19,7 @@ __all__ = [
     "FinancialGoal",
     "GoalContribution",
     "Liability",
+    "NotificationDelivery",
     "NotificationPreference",
     "RecurringPayment",
     "Transaction",
