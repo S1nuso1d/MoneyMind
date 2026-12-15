@@ -26,6 +26,7 @@ class FakeSession:
     def __init__(self, result_rows, *, delivered=None, commit_error=None):
         self.result_rows = list(result_rows)
         self.delivered = delivered
+        self.lock_acquired = True
         self.scalar_values = []
         self.commit_error = commit_error
         self.added = []
@@ -36,6 +37,8 @@ class FakeSession:
         return Result(self.result_rows.pop(0) if self.result_rows else [])
 
     async def scalar(self, statement):
+        if "pg_try_advisory_xact_lock" in str(statement):
+            return self.lock_acquired
         if self.scalar_values:
             return self.scalar_values.pop(0)
         return self.delivered
@@ -127,6 +130,22 @@ async def test_dispatch_sends_overdue_payment_reminder_after_worker_downtime(mon
     assert "просрочен на 3 дн." in bot.messages[0][1]
     assert "через 1 дн." not in bot.messages[0][1]
     assert session.added[0].event_key.endswith(payment.next_due_date.isoformat())
+
+
+@pytest.mark.asyncio
+async def test_dispatch_skips_event_locked_by_another_worker(monkeypatch):
+    user, preferences, payment, account = fixture_rows()
+    session = FakeSession([[(user, preferences)], [(payment, account)]])
+    session.lock_acquired = False
+    monkeypatch.setattr(notifications, "AsyncSessionFactory", lambda: SessionContext(session))
+    bot = FakeBot()
+
+    sent = await notifications.dispatch_due_payment_reminders(bot)
+
+    assert sent == 0
+    assert bot.messages == []
+    assert session.added == []
+    assert session.committed is False
 
 
 @pytest.mark.asyncio
