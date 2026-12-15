@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import case, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_telegram_user
@@ -124,7 +125,13 @@ async def create_budget(payload: BudgetCreate, user: CurrentUser, session: Datab
             raise HTTPException(422, "Budget currency must match the selected account currency.")
     item = Budget(user_id=user.id, **payload.model_dump())
     session.add(item)
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise HTTPException(
+            409, "A budget already exists for this category, account and period."
+        ) from exc
     await session.refresh(item)
     return await budget_read(item, user, session)
 
@@ -145,7 +152,13 @@ async def update_budget(budget_id: UUID, payload: BudgetUpdate, user: CurrentUse
             raise HTTPException(422, "Budget currency must match the selected account currency.")
     for key, value in changes.items():
         setattr(item, key, value)
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise HTTPException(
+            409, "A budget already exists for this category, account and period."
+        ) from exc
     await session.refresh(item)
     return await budget_read(item, user, session)
 
