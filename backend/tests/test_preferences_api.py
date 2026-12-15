@@ -28,7 +28,7 @@ class FakeSession:
         self.committed = False
         self.rows = []
 
-    async def execute(self, statement):
+    async def execute(self, statement, params=None):
         return FakeResult(self.rows)
 
     def add(self, instance):
