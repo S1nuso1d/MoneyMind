@@ -181,8 +181,10 @@ class FakeRateSession:
     def __init__(self, rows=None):
         self.rows = list(rows or [])
         self.committed = False
+        self.executed_statements = []
 
-    async def execute(self, statement):
+    async def execute(self, statement, params=None):
+        self.executed_statements.append((str(statement), params))
         return FakeScalarResult(self.rows)
 
     def add(self, instance):
@@ -231,6 +233,10 @@ async def test_cached_exchange_rates_returns_fresh_snapshot_without_provider(mon
     assert date == (now - timedelta(hours=2)).isoformat()
     assert stale is False
     assert session.committed is False
+    assert "pg_advisory_xact_lock" in session.executed_statements[0][0]
+    assert session.executed_statements[0][1] == {
+        "lock_key": "open-er-api:USD"
+    }
 
 
 @pytest.mark.asyncio
@@ -355,3 +361,39 @@ async def test_cached_exchange_rates_rejects_provider_data_older_than_72_hours(m
     )
     with pytest.raises(CurrencyRateError):
         await get_cached_exchange_rates(session, "USD", ["EUR"], now=now)
+
+
+@pytest.mark.asyncio
+async def test_cached_exchange_rates_rejects_missing_provider_timestamp(monkeypatch):
+    now = datetime(2026, 12, 15, 12, tzinfo=UTC)
+    session = FakeRateSession()
+
+    async def missing_timestamp(base, symbols):
+        return "", {"EUR": Decimal("0.85")}
+
+    monkeypatch.setattr("app.core.currency.fetch_exchange_rates", missing_timestamp)
+    with pytest.raises(CurrencyRateError, match="invalid timestamp"):
+        await get_cached_exchange_rates(session, "USD", ["EUR"], now=now)
+
+    assert session.rows == []
+    assert session.committed is False
+
+
+@pytest.mark.asyncio
+async def test_cached_exchange_rates_rejects_future_provider_timestamp(monkeypatch):
+    now = datetime(2026, 12, 15, 12, tzinfo=UTC)
+    session = FakeRateSession()
+
+    async def future_timestamp(base, symbols):
+        future = now + timedelta(hours=1)
+        return (
+            future.strftime("%a, %d %b %Y %H:%M:%S +0000"),
+            {"EUR": Decimal("0.85")},
+        )
+
+    monkeypatch.setattr("app.core.currency.fetch_exchange_rates", future_timestamp)
+    with pytest.raises(CurrencyRateError, match="future timestamp"):
+        await get_cached_exchange_rates(session, "USD", ["EUR"], now=now)
+
+    assert session.rows == []
+    assert session.committed is False
