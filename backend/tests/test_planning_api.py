@@ -20,6 +20,9 @@ class Rows:
     def all(self):
         return self.rows
 
+    def scalars(self):
+        return self
+
 
 class Session:
     def __init__(self, *, scalar=(), scalars=(), execute=(), stored=None):
