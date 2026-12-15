@@ -101,43 +101,26 @@ async def get_cached_exchange_rates(
         return "", {normalized_base: Decimal("1")}, False
 
     current_time = _as_utc(now or datetime.now(UTC))
-    # Serialize refreshes for one base currency. The lock is transaction-scoped,
-    # so it is automatically released when this request commits or its session closes.
+    latest = await _load_latest_exchange_rates(
+        session, normalized_base, requested
+    )
+    if _cache_is_fresh(latest, requested, current_time):
+        return _cached_rates_response(latest, normalized_base, current_time)
+
+    # Serialize only cache misses/refreshes. Fresh cache reads remain concurrent.
+    # The transaction-scoped lock is released on commit or session close.
     await session.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
         {"lock_key": f"{EXCHANGE_RATE_PROVIDER}:{normalized_base}"},
     )
-
-    statement = (
-        select(ExchangeRate)
-        .where(
-            ExchangeRate.base_currency == normalized_base,
-            ExchangeRate.quote_currency.in_(requested),
-            ExchangeRate.provider == EXCHANGE_RATE_PROVIDER,
-        )
-        .order_by(ExchangeRate.fetched_at.desc())
+    # Another request may have refreshed the cache while this request waited.
+    latest = await _load_latest_exchange_rates(
+        session, normalized_base, requested
     )
-    result = await session.execute(statement)
-    cached_rows = result.scalars().all()
-    latest: dict[str, ExchangeRate] = {}
-    for row in cached_rows:
-        latest.setdefault(row.quote_currency, row)
+    if _cache_is_fresh(latest, requested, current_time):
+        return _cached_rates_response(latest, normalized_base, current_time)
 
     has_all_cached = len(latest) == len(requested)
-    cache_is_fresh = has_all_cached and all(
-        _as_utc(row.fetched_at) >= current_time - EXCHANGE_RATE_CACHE_TTL
-        and _source_is_acceptable(row.provider_updated_at, current_time)
-        for row in latest.values()
-    )
-    if cache_is_fresh:
-        return (
-            _cached_rate_date(latest.values()),
-            {
-                **{code: row.rate for code, row in latest.items()},
-                normalized_base: Decimal("1"),
-            },
-            _has_stale_source(latest.values(), current_time),
-        )
 
     try:
         provider_date, fetched_rates = await fetch_exchange_rates(
@@ -196,6 +179,55 @@ async def get_conversion_rate(source: str, target: str) -> Decimal | None:
     except CurrencyRateError:
         return None
     return rates.get(normalized_source)
+
+
+
+async def _load_latest_exchange_rates(
+    session: AsyncSession,
+    base: str,
+    requested: list[str],
+) -> dict[str, ExchangeRate]:
+    statement = (
+        select(ExchangeRate)
+        .where(
+            ExchangeRate.base_currency == base,
+            ExchangeRate.quote_currency.in_(requested),
+            ExchangeRate.provider == EXCHANGE_RATE_PROVIDER,
+        )
+        .order_by(ExchangeRate.fetched_at.desc())
+    )
+    result = await session.execute(statement)
+    latest: dict[str, ExchangeRate] = {}
+    for row in result.scalars().all():
+        latest.setdefault(row.quote_currency, row)
+    return latest
+
+
+def _cache_is_fresh(
+    latest: dict[str, ExchangeRate],
+    requested: list[str],
+    now: datetime,
+) -> bool:
+    return len(latest) == len(requested) and all(
+        _as_utc(row.fetched_at) >= now - EXCHANGE_RATE_CACHE_TTL
+        and _source_is_acceptable(row.provider_updated_at, now)
+        for row in latest.values()
+    )
+
+
+def _cached_rates_response(
+    latest: dict[str, ExchangeRate],
+    base: str,
+    now: datetime,
+) -> tuple[str, dict[str, Decimal], bool]:
+    return (
+        _cached_rate_date(latest.values()),
+        {
+            **{code: row.rate for code, row in latest.items()},
+            base: Decimal("1"),
+        },
+        _has_stale_source(latest.values(), now),
+    )
 
 
 def _is_source_stale(updated_at: datetime | None, now: datetime) -> bool:
