@@ -41,6 +41,7 @@ async def create_user_account(
     if existing is not None:
         raise ValueError("An account already exists. Multiple accounts are not supported yet.")
 
+    user.display_currency = currency
     account = Account(user_id=user.id, name=name, currency=currency)
     session.add(account)
     await session.flush()
