@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from datetime import datetime, timedelta
+from decimal import Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aiogram import Bot
@@ -8,7 +9,11 @@ from aiogram.exceptions import TelegramAPIError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.api.routes.planning import budget_read, period_bounds
+from app.api.routes.planning import (
+    budget_read,
+    collect_spending_anomalies,
+    period_bounds,
+)
 from app.db.session import AsyncSessionFactory
 from app.models import (
     Account,
@@ -148,6 +153,49 @@ async def dispatch_due_payment_reminders(bot: Bot) -> int:
                     except TelegramAPIError:
                         logger.exception(
                             "Could not deliver budget warning to Telegram user %s",
+                            user.telegram_id,
+                        )
+                        continue
+                    session.add(
+                        NotificationDelivery(user_id=user.id, event_key=event_key)
+                    )
+                    try:
+                        await session.commit()
+                        sent_count += 1
+                    except IntegrityError:
+                        await session.rollback()
+                        logger.info("Duplicate notification claim ignored: %s", event_key)
+
+            if preferences.anomaly_alerts:
+                alerts = await collect_spending_anomalies(user, session, local_today)
+                for alert in alerts:
+                    category = str(alert["category"])
+                    currency = str(alert["currency"])
+                    event_key = (
+                        f"spending-anomaly:{local_today.isoformat()}:"
+                        f"{currency}:{category}"
+                    )
+                    delivered = await session.scalar(
+                        select(NotificationDelivery.id).where(
+                            NotificationDelivery.user_id == user.id,
+                            NotificationDelivery.event_key == event_key,
+                        )
+                    )
+                    if delivered is not None:
+                        continue
+                    message = (
+                        f"📈 Необычный рост расходов: {category}\n\n"
+                        f"За 7 дней: {Decimal(str(alert['recent_7_days'])):.2f} {currency}\n"
+                        f"Обычный недельный уровень: "
+                        f"{Decimal(str(alert['baseline_weekly'])):.2f} {currency}\n"
+                        f"Рост: {Decimal(str(alert['increase_percent'])):.1f}%.\n"
+                        "Это статистический сигнал — проверьте операции."
+                    )
+                    try:
+                        await bot.send_message(user.telegram_id, message)
+                    except TelegramAPIError:
+                        logger.exception(
+                            "Could not deliver spending alert to Telegram user %s",
                             user.telegram_id,
                         )
                         continue
