@@ -98,9 +98,9 @@ async def dispatch_due_payment_reminders(bot: Bot) -> int:
                         else "Проверьте, что на счёте достаточно средств."
                     )
                     message = (
-                        f"⏰ {title}\\n\\n"
-                        f"{payment.name}: {payment.amount:.2f} {account.currency}\\n"
-                        f"Срок: {due_label} ({day_label}).\\n"
+                        f"⏰ {title}\n\n"
+                        f"{payment.name}: {payment.amount:.2f} {account.currency}\n"
+                        f"Срок: {due_label} ({day_label}).\n"
                         f"{instruction}"
                     )
                     try:
