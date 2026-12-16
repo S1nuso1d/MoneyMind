@@ -1,9 +1,11 @@
 import asyncio
+from contextlib import suppress
 
 from aiogram import Bot, Dispatcher
 from aiogram.types import BotCommand, MenuButtonCommands, MenuButtonWebApp, WebAppInfo
 
 from app.bot.handlers import router
+from app.bot.notifications import notification_loop
 from app.core.config import settings
 
 
@@ -22,6 +24,7 @@ async def run_bot() -> None:
 
     bot = Bot(token=token.get_secret_value())
     dispatcher = create_dispatcher()
+    worker_task = asyncio.create_task(notification_loop(bot))
     try:
         webapp_url = settings.telegram_webapp_url
         if webapp_url and webapp_url.startswith("https://"):
@@ -47,6 +50,9 @@ async def run_bot() -> None:
         )
         await dispatcher.start_polling(bot)
     finally:
+        worker_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker_task
         await bot.session.close()
 
 

@@ -8,6 +8,16 @@ from app.bot import handlers
 
 
 class FakeSession:
+    def __init__(self) -> None:
+        self.committed = False
+        self.added = None
+
+    def add(self, instance: object) -> None:
+        self.added = instance
+
+    async def flush(self) -> None:
+        return None
+
     async def __aenter__(self) -> "FakeSession":
         return self
 
@@ -15,7 +25,7 @@ class FakeSession:
         return None
 
     async def commit(self) -> None:
-        return None
+        self.committed = True
 
     async def rollback(self) -> None:
         return None
@@ -47,7 +57,7 @@ async def test_account_handler_rejects_invalid_currency() -> None:
 
     await handlers.account_handler(msg)
 
-    assert "Проверь валюту" in msg.answer.await_args.args[0]
+    assert "ISO 4217" in msg.answer.await_args.args[0]
 
 
 @pytest.mark.asyncio
@@ -80,6 +90,15 @@ async def test_account_handler_reports_account_creation_error(
     await handlers.account_handler(msg)
 
     assert "Already exists" in msg.answer.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_account_handler_rejects_unknown_iso_currency() -> None:
+    msg = message("/account ZZZ Main")
+
+    await handlers.account_handler(msg)
+
+    assert "ISO 4217" in msg.answer.await_args.args[0]
 
 
 @pytest.mark.parametrize(
@@ -156,6 +175,22 @@ async def test_transaction_handler_saves_expense(monkeypatch: pytest.MonkeyPatch
         "Lunch",
     )
     assert "Расход сохранён" in msg.answer.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_transaction_handler_rejects_amount_beyond_account_currency_precision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = patch_session(monkeypatch)
+    account = SimpleNamespace(id="jpy-account", currency="JPY")
+    monkeypatch.setattr(handlers, "get_user_account", AsyncMock(return_value=account))
+    msg = message("/expense 25.50 Food")
+
+    await handlers._transaction_handler(msg, "expense")
+
+    assert "JPY supports at most 0 decimal places" in msg.answer.await_args.args[0]
+    assert session.committed is False
+    assert session.added is None
 
 
 @pytest.mark.asyncio
@@ -240,7 +275,7 @@ async def test_history_handler_lists_transactions(monkeypatch: pytest.MonkeyPatc
         AsyncMock(return_value=[transaction]),
     )
     monkeypatch.setattr(handlers, "get_user_display_currency", AsyncMock(return_value="EUR"))
-    monkeypatch.setattr(handlers, "get_conversion_rate", AsyncMock(return_value=1.0))
+    monkeypatch.setattr(handlers, "get_conversion_rate", AsyncMock(return_value=Decimal("1")))
     msg = message("/history")
 
     await handlers.history_handler(msg)
@@ -391,7 +426,7 @@ async def test_transaction_handler_falls_back_when_exchange_rate_is_unavailable(
 
     await handlers._transaction_handler(msg, "expense")
 
-    assert "−25.0000 EUR" in msg.answer.await_args.args[0]
+    assert "−25.00 EUR" in msg.answer.await_args.args[0]
     assert "Курс конвертации сейчас недоступен" in msg.answer.await_args.args[0]
 
 
@@ -411,7 +446,7 @@ async def test_balance_handler_falls_back_when_exchange_rate_is_unavailable(
 
     await handlers.balance_handler(msg)
 
-    assert "125.0000 EUR" in msg.answer.await_args.args[0]
+    assert "125.00 EUR" in msg.answer.await_args.args[0]
     assert "Курс конвертации сейчас недоступен" in msg.answer.await_args.args[0]
 
 
@@ -432,5 +467,5 @@ async def test_history_handler_falls_back_when_exchange_rate_is_unavailable(
 
     await handlers.history_handler(msg)
 
-    assert "−10.0000 EUR" in msg.answer.await_args.args[0]
+    assert "−10.00 EUR" in msg.answer.await_args.args[0]
     assert "Курс конвертации сейчас недоступен" in msg.answer.await_args.args[0]

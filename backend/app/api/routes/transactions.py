@@ -5,8 +5,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import get_current_telegram_user
+from app.core.currency_codes import validate_currency_amount
 from app.db.session import get_db_session
 from app.models import Account, Transaction, User
 from app.schemas.transaction import TransactionCreate, TransactionRead, TransactionUpdate
@@ -95,6 +97,14 @@ async def create_transaction(
             detail="Account not found.",
         )
 
+    try:
+        validate_currency_amount(payload.amount, account.currency)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
     transaction = Transaction(
         account_id=account.id,
         kind=payload.kind,
@@ -119,6 +129,7 @@ async def get_owned_transaction(
     """Find a transaction only through an account owned by the current user."""
     statement = (
         select(Transaction)
+        .options(selectinload(Transaction.account))
         .join(Account, Transaction.account_id == Account.id)
         .where(
             Transaction.id == transaction_id,
@@ -147,7 +158,16 @@ async def update_transaction(
 ) -> Transaction:
     """Update only supplied fields after checking transaction ownership."""
     transaction = await get_owned_transaction(transaction_id, user, session)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    if "amount" in changes:
+        try:
+            validate_currency_amount(changes["amount"], transaction.account.currency)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+    for field, value in changes.items():
         setattr(transaction, field, value)
 
     await session.commit()

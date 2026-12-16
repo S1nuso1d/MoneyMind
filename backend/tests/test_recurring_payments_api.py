@@ -89,23 +89,44 @@ def setup_overrides(user, session):
     app.dependency_overrides[get_db_session] = override_session(session)
 
 
-def payment(account_id, *, due=None, active=True, frequency="monthly", interval=1):
+def payment(account_id, *, due=None, active=True, frequency="monthly", interval=1, kind="expense"):
     return SimpleNamespace(
         id=uuid4(), user_id=uuid4(), account_id=account_id, name="Аренда",
-        amount=Decimal("25000.00"), category="Жильё", frequency=frequency,
-        interval=interval, next_due_date=due or date.today(), timezone="Europe/Moscow",
-        is_active=active,
+        amount=Decimal("25000.00"), category="Жильё", kind=kind, frequency=frequency,
+        interval=interval, next_due_date=due or date.today(),
+        anchor_day=(due or date.today()).day, anchor_month=(due or date.today()).month,
+        timezone="Europe/Moscow", is_active=active,
     )
 
 
-def account(account_id=None):
-    return SimpleNamespace(id=account_id or uuid4(), name="Основной", currency="RUB")
+def account(account_id=None, currency="RUB"):
+    return SimpleNamespace(id=account_id or uuid4(), name="Основной", currency=currency)
 
 
 def test_advance_due_date_handles_weekly_monthly_and_yearly():
     assert advance_due_date(date(2026, 12, 1), "weekly", 2) == date(2026, 12, 15)
     assert advance_due_date(date(2026, 1, 31), "monthly", 1) == date(2026, 2, 28)
     assert advance_due_date(date(2024, 2, 29), "yearly", 1) == date(2025, 2, 28)
+
+
+def test_advance_due_date_preserves_original_month_and_year_anchors():
+    february = advance_due_date(
+        date(2026, 1, 31), "monthly", 1, anchor_day=31, anchor_month=1
+    )
+    march = advance_due_date(
+        february, "monthly", 1, anchor_day=31, anchor_month=1
+    )
+    assert february == date(2026, 2, 28)
+    assert march == date(2026, 3, 31)
+
+    non_leap = advance_due_date(
+        date(2024, 2, 29), "yearly", 1, anchor_day=29, anchor_month=2
+    )
+    leap = advance_due_date(
+        non_leap, "yearly", 3, anchor_day=29, anchor_month=2
+    )
+    assert non_leap == date(2025, 2, 28)
+    assert leap == date(2028, 2, 29)
 
 
 def test_list_recurring_payments_returns_owned_rows(user):
@@ -138,7 +159,25 @@ def test_create_recurring_payment_for_owned_account(user):
     assert response.status_code == 201
     assert response.json()["currency"] == "RUB"
     assert session.added.user_id == user.id
+    assert session.added.anchor_day == 20
+    assert session.added.anchor_month == 12
     assert session.committed is True
+
+
+def test_create_recurring_payment_rejects_amount_beyond_currency_precision(user):
+    acc = account(currency="JPY")
+    session = FakeSession(scalar_values=[acc])
+    setup_overrides(user, session)
+    try:
+        response = client.post("/api/v1/recurring-payments", json={
+            "account_id": str(acc.id), "name": "Rent", "amount": "100.50",
+            "frequency": "monthly", "next_due_date": "2026-12-20",
+        })
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 422
+    assert "JPY supports at most 0 decimal places" in response.json()["detail"]
+    assert session.committed is False
 
 
 def test_create_recurring_payment_rejects_unowned_account(user):
@@ -176,6 +215,7 @@ def test_update_recurring_payment_changes_fields(user):
     try:
         response = client.patch(f"/api/v1/recurring-payments/{item.id}", json={
             "name": "Квартира", "amount": "27000", "is_active": False,
+            "next_due_date": "2027-01-31",
         })
     finally:
         app.dependency_overrides.clear()
@@ -183,6 +223,26 @@ def test_update_recurring_payment_changes_fields(user):
     assert response.json()["name"] == "Квартира"
     assert response.json()["is_active"] is False
     assert item.amount == Decimal("27000")
+    assert item.next_due_date == date(2027, 1, 31)
+    assert item.anchor_day == 31
+    assert item.anchor_month == 1
+
+
+def test_update_recurring_payment_rejects_amount_beyond_currency_precision(user):
+    acc = account(currency="JPY")
+    item = payment(acc.id)
+    item.amount = Decimal("100")
+    session = FakeSession(execute_values=[[(item, acc)]])
+    setup_overrides(user, session)
+    try:
+        response = client.patch(
+            f"/api/v1/recurring-payments/{item.id}", json={"amount": "100.50"}
+        )
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 422
+    assert "JPY supports at most 0 decimal places" in response.json()["detail"]
+    assert session.committed is False
 
 
 def test_update_recurring_payment_can_change_account(user):
@@ -302,6 +362,25 @@ def test_forecast_includes_one_overdue_occurrence(user):
     assert response.json()["items"][0]["overdue"] is True
 
 
+def test_forecast_includes_only_one_overdue_occurrence_for_old_schedule(user):
+    acc = account()
+    old_due = date.today() - timedelta(days=90)
+    item = payment(acc.id, due=old_due, frequency="monthly", interval=1)
+    session = FakeSession(execute_values=[[(item, acc)]])
+    setup_overrides(user, session)
+    try:
+        response = client.get("/api/v1/recurring-payments/forecast?days=30")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    overdue_items = [entry for entry in items if entry["overdue"]]
+    assert len(overdue_items) == 1
+    assert overdue_items[0]["due_date"] == old_due.isoformat()
+    assert all(date.fromisoformat(entry["due_date"]) >= date.today() for entry in items[1:])
+
+
 def test_forecast_rejects_invalid_horizon(user):
     session = FakeSession()
     setup_overrides(user, session)
@@ -392,3 +471,33 @@ def test_recurring_create_rejects_invalid_amount_frequency_and_interval(user):
     finally:
         app.dependency_overrides.clear()
     assert response.status_code == 422
+
+
+def test_create_recurring_income_rule(user):
+    acc = account()
+    session = FakeSession(scalar_values=[acc])
+    setup_overrides(user, session)
+    try:
+        response = client.post("/api/v1/recurring-payments", json={
+            "account_id": str(acc.id), "name": "Зарплата", "amount": "50000",
+            "kind": "income", "frequency": "monthly", "interval": 1,
+            "next_due_date": "2026-12-25", "timezone": "Europe/Moscow",
+        })
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 201
+    assert response.json()["kind"] == "income"
+    assert session.added.kind == "income"
+
+
+def test_mark_recurring_income_paid_records_income_transaction(user):
+    acc = account()
+    item = payment(acc.id, due=date(2026, 12, 20), kind="income")
+    session = FakeSession(scalar_values=[None], execute_values=[[(item, acc)]])
+    setup_overrides(user, session)
+    try:
+        response = client.post(f"/api/v1/recurring-payments/{item.id}/pay")
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 201
+    assert session.added.kind == "income"

@@ -68,6 +68,12 @@ async def create_account(
             detail="An account with this name already exists.",
         )
 
+    first_account = await session.scalar(
+        select(Account.id).where(Account.user_id == user.id).limit(1)
+    )
+    if first_account is None:
+        user.display_currency = payload.currency
+
     account = Account(
         id=uuid4(),
         user_id=user.id,

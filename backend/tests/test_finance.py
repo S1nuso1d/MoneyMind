@@ -50,7 +50,7 @@ async def test_create_user_account_rejects_second_account() -> None:
 
 @pytest.mark.asyncio
 async def test_create_user_account_persists_first_account() -> None:
-    user = SimpleNamespace(id=uuid4())
+    user = SimpleNamespace(id=uuid4(), display_currency="RUB")
     session = SimpleNamespace(
         scalar=AsyncMock(side_effect=[user, None]),
         add=Mock(),
@@ -62,6 +62,7 @@ async def test_create_user_account_persists_first_account() -> None:
     assert account.user_id == user.id
     assert account.name == "Main"
     assert account.currency == "EUR"
+    assert user.display_currency == "EUR"
     session.add.assert_called_once_with(account)
     session.flush.assert_awaited_once()
 
@@ -91,7 +92,7 @@ async def test_add_transaction_rejects_invalid_amount(amount: Decimal) -> None:
 @pytest.mark.asyncio
 async def test_add_transaction_persists_valid_transaction() -> None:
     session = SimpleNamespace(add=AsyncMock(), flush=AsyncMock())
-    account = SimpleNamespace(id=uuid4())
+    account = SimpleNamespace(id=uuid4(), currency="EUR")
 
     transaction = await add_transaction(
         session,

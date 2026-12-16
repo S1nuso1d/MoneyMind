@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import SecretStr
+from sqlalchemy.dialects.postgresql import dialect as postgres_dialect
 
 from app.bot import handlers, main
 from app.bot.handlers import help_handler, router, start_handler
@@ -125,6 +126,23 @@ async def test_run_bot_rejects_blank_token(monkeypatch: pytest.MonkeyPatch) -> N
 
     with pytest.raises(RuntimeError, match="TELEGRAM_BOT_TOKEN"):
         await run_bot()
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_user_initializes_notification_preferences() -> None:
+    user = SimpleNamespace(id="user-id")
+    session = SimpleNamespace(
+        execute=AsyncMock(),
+        scalar=AsyncMock(return_value=user),
+    )
+
+    result = await get_or_create_user(session, 987654321)
+
+    assert result is user
+    assert session.execute.await_count == 2
+    preference_insert = session.execute.await_args_list[1].args[0]
+    assert "notification_preferences" in str(preference_insert)
+    assert "ON CONFLICT" in str(preference_insert.compile(dialect=postgres_dialect()))
 
 
 @pytest.mark.asyncio

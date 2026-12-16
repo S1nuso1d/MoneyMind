@@ -1,3 +1,19 @@
+
+export type ApiBudget = { id:string; account_id:string|null; category:string; amount:string; currency:string; period:string; starts_on:string; current_period_start:string; current_period_end:string; is_active:boolean; spent:string; remaining:string; usage_percent:string };
+export type ApiGoal = { id:string; name:string; target_amount:string; current_amount:string; currency:string; due_date:string|null; is_completed:boolean; monthly_required:string|null };
+export type ApiGoalContribution = { id:string; amount:string; contributed_on:string; note:string|null };
+export type ApiLiability = { id:string; name:string; amount:string; currency:string; due_date:string|null; is_active:boolean };
+export type ApiNetWorth = { by_currency:{currency:string;assets:string;liabilities:string;net_worth:string}[]; note:string };
+export type ApiCashFlow = {
+  from:string; to:string;
+  events:{date:string;kind:"income"|"expense";name:string;amount:string;currency:string;account_id:string;account_name:string;projected_balance_after:string;source:string}[];
+  balances:{account_id:string;account_name:string;currency:string;current_balance:string;projected_balance:string}[];
+  month_end_balances:{date:string;account_id:string;account_name:string;currency:string;projected_balance:string}[];
+  note:string;
+};
+export type ApiAnomalies = { period_days:number;baseline_days:number;alerts:{category:string;currency:string;recent_7_days:string;baseline_weekly:string;increase_percent:string}[];note:string };
+export type ApiNotificationPreferences = { enabled:boolean;payment_reminders:boolean;budget_warnings:boolean;anomaly_alerts:boolean;days_before_payment:number;timezone:string };
+
 export type ApiTransaction = {
   id: string;
   account_id: string;
@@ -44,19 +60,20 @@ export type DashboardSummary = {
 };
 
 export type ApiPreferences = { display_currency: string };
-export type ApiExchangeRates = { base: string; date: string; rates: Record<string, number> };
+export type ApiExchangeRates = { base: string; date: string; rates: Record<string, string>; stale: boolean };
 export type ApiRecurringPayment = {
   id: string; account_id: string; account_name: string; currency: string; name: string;
-  amount: string; category: string | null; frequency: "weekly" | "monthly" | "yearly";
+  amount: string; category: string | null; kind: "income" | "expense"; frequency: "weekly" | "monthly" | "yearly";
   interval: number; next_due_date: string; timezone: string; is_active: boolean;
 };
 export type ApiRecurringForecast = {
   days: number;
-  items: { recurring_payment_id: string; name: string; amount: string; currency: string; due_date: string; overdue: boolean }[];
+  items: { recurring_payment_id: string; name: string; kind: "income" | "expense"; amount: string; currency: string; due_date: string; overdue: boolean }[];
   totals: { currency: string; amount: string }[];
 };
 export type CreateRecurringPaymentPayload = {
   account_id: string; name: string; amount: string; category: string | null;
+  kind: "income" | "expense";
   frequency: "weekly" | "monthly" | "yearly"; interval: number; next_due_date: string; timezone: string;
 };
 
@@ -169,6 +186,32 @@ export const moneyApi = {
   deleteRecurringPayment: (id: string) => request<void>(`/recurring-payments/${id}`, { method: "DELETE" }),
   markRecurringPaymentPaid: (id: string) =>
     request<{ transaction_id: string; next_due_date: string }>(`/recurring-payments/${id}/pay`, { method: "POST" }),
+
+  getBudgets: () => request<ApiBudget[]>("/planning/budgets"),
+  createBudget: (payload: {account_id:string|null;category:string;amount:string;currency:string;period:string;starts_on:string}) =>
+    request<ApiBudget>("/planning/budgets", {method:"POST",body:JSON.stringify(payload)}),
+  updateBudget: (id:string,payload: Partial<{account_id:string|null;category:string;amount:string;currency:string;period:string;starts_on:string;is_active:boolean}>) =>
+    request<ApiBudget>(`/planning/budgets/${id}`,{method:"PATCH",body:JSON.stringify(payload)}),
+  deleteBudget: (id:string) => request<void>(`/planning/budgets/${id}`,{method:"DELETE"}),
+  getGoals: () => request<ApiGoal[]>("/planning/goals"),
+  getGoalContributions: (id:string) => request<ApiGoalContribution[]>(`/planning/goals/${id}/contributions`),
+  createGoal: (payload:{name:string;target_amount:string;currency:string;due_date:string|null}) =>
+    request<ApiGoal>("/planning/goals",{method:"POST",body:JSON.stringify(payload)}),
+  contributeGoal: (id:string,payload:{amount:string;contributed_on:string;note:string|null}) =>
+    request<ApiGoal>(`/planning/goals/${id}/contributions`,{method:"POST",body:JSON.stringify(payload)}),
+  deleteGoal: (id:string) => request<void>(`/planning/goals/${id}`,{method:"DELETE"}),
+  getLiabilities: () => request<ApiLiability[]>("/planning/liabilities"),
+  createLiability: (payload:{name:string;amount:string;currency:string;due_date:string|null}) =>
+    request<ApiLiability>("/planning/liabilities",{method:"POST",body:JSON.stringify(payload)}),
+  updateLiability: (id:string,payload:Partial<{name:string;amount:string;currency:string;due_date:string|null;is_active:boolean}>) =>
+    request<ApiLiability>(`/planning/liabilities/${id}`,{method:"PATCH",body:JSON.stringify(payload)}),
+  deleteLiability: (id:string) => request<void>(`/planning/liabilities/${id}`,{method:"DELETE"}),
+  getNetWorth: () => request<ApiNetWorth>("/planning/net-worth"),
+  getCashFlow: (days=90) => request<ApiCashFlow>(`/planning/cash-flow?days=${days}`),
+  getAnomalies: () => request<ApiAnomalies>("/planning/anomalies"),
+  getNotificationPreferences: () => request<ApiNotificationPreferences>("/planning/notifications/preferences"),
+  updateNotificationPreferences: (payload:ApiNotificationPreferences) =>
+    request<ApiNotificationPreferences>("/planning/notifications/preferences",{method:"PUT",body:JSON.stringify(payload)}),
   getSpendingByCategory: (accountId?: string) => {
     const query = accountId ? `?account_id=${encodeURIComponent(accountId)}` : "";
     return request<ApiSpendingCategory[]>(`/dashboard/spending-by-category${query}`);

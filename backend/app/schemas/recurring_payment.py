@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Frequency = Literal["weekly", "monthly", "yearly"]
+TransactionKind = Literal["income", "expense"]
 
 
 class RecurringPaymentCreate(BaseModel):
@@ -13,6 +14,7 @@ class RecurringPaymentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     amount: Decimal = Field(gt=0, max_digits=19, decimal_places=4)
     category: str | None = Field(default=None, max_length=80)
+    kind: TransactionKind = "expense"
     frequency: Frequency
     interval: int = Field(default=1, ge=1, le=120)
     next_due_date: date
@@ -26,6 +28,7 @@ class RecurringPaymentUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     amount: Decimal | None = Field(default=None, gt=0, max_digits=19, decimal_places=4)
     category: str | None = Field(default=None, max_length=80)
+    kind: TransactionKind | None = None
     frequency: Frequency | None = None
     interval: int | None = Field(default=None, ge=1, le=120)
     next_due_date: date | None = None
@@ -37,7 +40,7 @@ class RecurringPaymentUpdate(BaseModel):
         if not self.model_fields_set:
             raise ValueError("At least one field must be provided.")
         required_fields = (
-            "account_id", "name", "amount", "frequency", "interval",
+            "account_id", "name", "amount", "kind", "frequency", "interval",
             "next_due_date", "timezone", "is_active",
         )
         for field in required_fields:
@@ -56,6 +59,7 @@ class RecurringPaymentRead(BaseModel):
     name: str
     amount: Decimal
     category: str | None
+    kind: TransactionKind
     frequency: Frequency
     interval: int
     next_due_date: date
@@ -66,6 +70,7 @@ class RecurringPaymentRead(BaseModel):
 class ForecastItem(BaseModel):
     recurring_payment_id: UUID
     name: str
+    kind: TransactionKind
     amount: Decimal
     currency: str
     due_date: date

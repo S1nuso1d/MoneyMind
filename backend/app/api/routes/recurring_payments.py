@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_telegram_user
+from app.core.currency_codes import validate_currency_amount
 from app.db.session import get_db_session
 from app.models import Account, RecurringPayment, Transaction, User
 from app.schemas.recurring_payment import (
@@ -26,16 +27,26 @@ CurrentUser = Annotated[User, Depends(get_current_telegram_user)]
 DatabaseSession = Annotated[AsyncSession, Depends(get_db_session)]
 
 
-def advance_due_date(value: date, frequency: str, interval: int) -> date:
+def advance_due_date(
+    value: date,
+    frequency: str,
+    interval: int,
+    *,
+    anchor_day: int | None = None,
+    anchor_month: int | None = None,
+) -> date:
+    """Advance a schedule without losing its original day/month at short months."""
     if frequency == "weekly":
         return value + timedelta(weeks=interval)
+    day = anchor_day or value.day
     if frequency == "monthly":
         month_index = value.year * 12 + value.month - 1 + interval
         year, month_zero = divmod(month_index, 12)
         month = month_zero + 1
-        return date(year, month, min(value.day, calendar.monthrange(year, month)[1]))
+        return date(year, month, min(day, calendar.monthrange(year, month)[1]))
     year = value.year + interval
-    return date(year, value.month, min(value.day, calendar.monthrange(year, value.month)[1]))
+    month = anchor_month or value.month
+    return date(year, month, min(day, calendar.monthrange(year, month)[1]))
 
 
 async def owned_account(account_id: UUID, user: User, session: AsyncSession) -> Account:
@@ -51,7 +62,10 @@ def serialize(payment: RecurringPayment, account: Account) -> RecurringPaymentRe
     return RecurringPaymentRead(
         id=payment.id, account_id=payment.account_id, account_name=account.name,
         currency=account.currency, name=payment.name, amount=payment.amount,
-        category=payment.category, frequency=payment.frequency, interval=payment.interval,
+        category=payment.category,
+        kind=payment.kind,
+        frequency=payment.frequency,
+        interval=payment.interval,
         next_due_date=payment.next_due_date, timezone=payment.timezone,
         is_active=payment.is_active,
     )
@@ -74,13 +88,23 @@ async def create_recurring_payment(
 ):
     account = await owned_account(payload.account_id, user, session)
     try:
+        validate_currency_amount(payload.amount, account.currency)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
         ZoneInfo(payload.timezone)
     except ZoneInfoNotFoundError as exc:
         raise HTTPException(status_code=422, detail="Unknown timezone.") from exc
     payment = RecurringPayment(
         user_id=user.id, account_id=account.id, name=payload.name, amount=payload.amount,
-        category=payload.category, frequency=payload.frequency, interval=payload.interval,
-        next_due_date=payload.next_due_date, timezone=payload.timezone,
+        category=payload.category,
+        kind=payload.kind,
+        frequency=payload.frequency,
+        interval=payload.interval,
+        next_due_date=payload.next_due_date,
+        anchor_day=payload.next_due_date.day,
+        anchor_month=payload.next_due_date.month,
+        timezone=payload.timezone,
     )
     session.add(payment)
     await session.commit()
@@ -113,11 +137,19 @@ async def update_recurring_payment(
                 detail="Provide amount in the new account currency when changing accounts.",
             )
         account = await owned_account(changes["account_id"], user, session)
+    if "amount" in changes or "account_id" in changes:
+        try:
+            validate_currency_amount(changes.get("amount", payment.amount), account.currency)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
     if "timezone" in changes:
         try:
             ZoneInfo(changes["timezone"])
         except ZoneInfoNotFoundError as exc:
             raise HTTPException(status_code=422, detail="Unknown timezone.") from exc
+    if "next_due_date" in changes:
+        payment.anchor_day = changes["next_due_date"].day
+        payment.anchor_month = changes["next_due_date"].month
     for field, value in changes.items():
         setattr(payment, field, value)
     await session.commit()
@@ -156,15 +188,38 @@ async def recurring_forecast(
             raise HTTPException(status_code=422, detail="Unknown timezone.") from exc
         horizon = local_today + timedelta(days=days)
         due = payment.next_due_date
-        occurrences = 0
-        while due <= horizon and occurrences < 366:
+        if due < local_today:
+            # The stored date is the single next unpaid occurrence. Do not
+            # invent a backlog of missed occurrences that were never recorded.
             items.append(ForecastItem(
-                recurring_payment_id=payment.id, name=payment.name, amount=payment.amount,
-                currency=account.currency, due_date=due, overdue=due < local_today,
+                recurring_payment_id=payment.id, name=payment.name, kind=payment.kind,
+                amount=payment.amount, currency=account.currency, due_date=due,
+                overdue=True,
             ))
-            totals[account.currency] = totals.get(account.currency, 0) + payment.amount
-            due = advance_due_date(due, payment.frequency, payment.interval)
-            occurrences += 1
+            if payment.kind == "expense":
+                totals[account.currency] = totals.get(account.currency, 0) + payment.amount
+            due = advance_due_date(
+                due, payment.frequency, payment.interval,
+                anchor_day=payment.anchor_day, anchor_month=payment.anchor_month,
+            )
+            while due < local_today:
+                due = advance_due_date(
+                    due, payment.frequency, payment.interval,
+                    anchor_day=payment.anchor_day, anchor_month=payment.anchor_month,
+                )
+
+        while due <= horizon:
+            items.append(ForecastItem(
+                recurring_payment_id=payment.id, name=payment.name, kind=payment.kind,
+                amount=payment.amount, currency=account.currency, due_date=due,
+                overdue=False,
+            ))
+            if payment.kind == "expense":
+                totals[account.currency] = totals.get(account.currency, 0) + payment.amount
+            due = advance_due_date(
+                due, payment.frequency, payment.interval,
+                anchor_day=payment.anchor_day, anchor_month=payment.anchor_month,
+            )
     return RecurringForecastRead(
         days=days, items=items,
         totals=[
@@ -193,12 +248,18 @@ async def mark_recurring_payment_paid(
     except ZoneInfoNotFoundError as exc:
         raise HTTPException(status_code=422, detail="Unknown timezone.") from exc
     transaction = Transaction(
-        account_id=account.id, kind="expense", amount=payment.amount,
+        account_id=account.id, kind=payment.kind, amount=payment.amount,
         category=payment.category, description=payment.name,
         occurred_at=datetime.combine(due_date, time.min, tzinfo=zone),
         recurring_payment_id=payment.id, recurring_due_date=due_date,
     )
-    payment.next_due_date = advance_due_date(due_date, payment.frequency, payment.interval)
+    payment.next_due_date = advance_due_date(
+        due_date,
+        payment.frequency,
+        payment.interval,
+        anchor_day=payment.anchor_day,
+        anchor_month=payment.anchor_month,
+    )
     session.add(transaction)
     try:
         await session.commit()

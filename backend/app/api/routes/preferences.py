@@ -4,7 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_telegram_user
-from app.core.currency import CurrencyRateError, fetch_exchange_rates
+from app.core.currency import CurrencyRateError, get_cached_exchange_rates
+from app.core.currency_codes import normalize_currency_code
 from app.db.session import get_db_session
 from app.models import User
 from app.schemas.preferences import ExchangeRatesRead, PreferencesRead, PreferencesUpdate
@@ -33,24 +34,32 @@ async def update_preferences(
 
 @router.get("/exchange-rates", response_model=ExchangeRatesRead)
 async def get_exchange_rates(
-    base: Annotated[str, Query(pattern=r"^[A-Z]{3}$")] = "RUB",
+    session: DatabaseSession,
+    base: Annotated[str, Query(min_length=3, max_length=3)] = "RUB",
     symbols: Annotated[str, Query(min_length=3, max_length=100)] = "EUR,USD",
 ) -> ExchangeRatesRead:
-    requested = sorted(
-        {item.strip().upper() for item in symbols.split(",") if item.strip()}
-    )
-    if not requested or any(len(item) != 3 or not item.isalpha() for item in requested):
+    try:
+        base = normalize_currency_code(base)
+        requested = sorted(
+            {normalize_currency_code(item) for item in symbols.split(",") if item.strip()}
+        )
+    except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Provide comma-separated ISO 4217 currency codes.",
+            detail="Provide valid ISO 4217 currency codes.",
+        ) from exc
+    if not requested:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Provide at least one ISO 4217 currency code.",
         )
     if base in requested:
         requested.remove(base)
-    if not requested:
-        return ExchangeRatesRead(base=base, date="", rates={base: 1.0})
 
     try:
-        updated_at, rates = await fetch_exchange_rates(base, requested)
+        updated_at, rates, stale = await get_cached_exchange_rates(
+            session, base, requested
+        )
     except CurrencyRateError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -61,4 +70,5 @@ async def get_exchange_rates(
         base=base,
         date=updated_at,
         rates=rates,
+        stale=stale,
     )

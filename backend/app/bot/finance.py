@@ -1,9 +1,14 @@
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.currency import get_conversion_rate
+from app.core.currency_codes import (
+    normalize_currency_code,
+    quantize_currency_amount,
+    validate_currency_amount,
+)
 from app.models import Account, Transaction, User
 
 
@@ -31,6 +36,7 @@ async def create_user_account(
     currency: str,
 ) -> Account:
     """Create the first account for a Telegram user."""
+    currency = normalize_currency_code(currency)
     user = await session.scalar(select(User).where(User.telegram_id == telegram_id))
     if user is None:
         raise LookupError("User is not registered. Send /start first.")
@@ -39,8 +45,11 @@ async def create_user_account(
         select(Account.id).where(Account.user_id == user.id).limit(1)
     )
     if existing is not None:
-        raise ValueError("An account already exists. Multiple accounts are not supported yet.")
+        raise ValueError(
+            "The first account already exists. Add additional accounts in the MoneyMind Mini App."
+        )
 
+    user.display_currency = currency
     account = Account(user_id=user.id, name=name, currency=currency)
     session.add(account)
     await session.flush()
@@ -60,6 +69,7 @@ async def add_transaction(
         raise ValueError("Transaction kind must be income or expense.")
     if not amount.is_finite() or amount <= 0:
         raise ValueError("Amount must be a positive finite number.")
+    validate_currency_amount(amount, account.currency)
 
     transaction = Transaction(
         account_id=account.id,
@@ -112,15 +122,16 @@ async def get_user_display_currency(
 
 
 async def convert_amount_for_display(
+    session: AsyncSession,
     amount: Decimal,
     source_currency: str,
     display_currency: str,
 ) -> Decimal | None:
-    """Convert an amount for display without changing its stored account currency."""
-    rate = await get_conversion_rate(source_currency, display_currency)
+    """Convert for display using the shared persistent cache, never changing stored money."""
+    if source_currency.strip().upper() == display_currency.strip().upper():
+        return amount
+
+    rate = await get_conversion_rate(session, source_currency, display_currency)
     if rate is None:
         return None
-    return (amount / Decimal(str(rate))).quantize(
-        Decimal("0.0001"),
-        rounding=ROUND_HALF_UP,
-    )
+    return quantize_currency_amount(amount / rate, display_currency)

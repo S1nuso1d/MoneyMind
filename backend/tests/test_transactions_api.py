@@ -128,7 +128,7 @@ def test_list_transactions_rejects_invalid_pagination(query: str, user) -> None:
 
 
 def test_create_transaction_persists_income(user) -> None:
-    account = SimpleNamespace(id=uuid4())
+    account = SimpleNamespace(id=uuid4(), currency="EUR")
     session = FakeSession(account=account)
     app.dependency_overrides[get_current_telegram_user] = override_user(user)
     app.dependency_overrides[get_db_session] = override_session(session)
@@ -154,6 +154,25 @@ def test_create_transaction_persists_income(user) -> None:
     assert session.added.kind == "income"
     assert user.id in session.statement.compile().params.values()
     assert account.id in session.statement.compile().params.values()
+
+
+def test_create_transaction_rejects_amount_beyond_currency_precision(user) -> None:
+    account = SimpleNamespace(id=uuid4(), currency="JPY")
+    session = FakeSession(account=account)
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+    app.dependency_overrides[get_db_session] = override_session(session)
+
+    try:
+        response = client.post(
+            "/api/v1/transactions",
+            json={"account_id": str(account.id), "kind": "expense", "amount": "125.50"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+    assert "JPY supports at most 0 decimal places" in response.json()["detail"]
+    assert session.committed is False
 
 
 def test_create_transaction_returns_not_found_for_unowned_account(user) -> None:
@@ -200,7 +219,7 @@ def test_create_transaction_rejects_invalid_payload(payload: dict[str, str], use
 
 
 def test_create_transaction_accepts_explicit_occurrence_time(user) -> None:
-    account = SimpleNamespace(id=uuid4())
+    account = SimpleNamespace(id=uuid4(), currency="EUR")
     session = FakeSession(account=account)
     occurred_at = "2026-12-01T10:30:00Z"
     app.dependency_overrides[get_current_telegram_user] = override_user(user)
@@ -226,7 +245,7 @@ def test_create_transaction_accepts_explicit_occurrence_time(user) -> None:
 
 
 
-def make_transaction():
+def make_transaction(currency: str = "EUR"):
     return SimpleNamespace(
         id=uuid4(),
         account_id=uuid4(),
@@ -235,6 +254,7 @@ def make_transaction():
         category="Food",
         description="Groceries",
         occurred_at=datetime(2026, 12, 1, 10, 30, tzinfo=UTC),
+        account=SimpleNamespace(currency=currency),
     )
 
 
@@ -260,6 +280,25 @@ def test_update_transaction_changes_only_provided_fields(user) -> None:
     assert session.committed is True
     assert user.id in session.statement.compile().params.values()
     assert transaction.id in session.statement.compile().params.values()
+
+
+def test_update_transaction_rejects_amount_beyond_currency_precision(user) -> None:
+    transaction = make_transaction("JPY")
+    session = FakeSession(account=transaction)
+    app.dependency_overrides[get_current_telegram_user] = override_user(user)
+    app.dependency_overrides[get_db_session] = override_session(session)
+
+    try:
+        response = client.patch(
+            f"/api/v1/transactions/{transaction.id}",
+            json={"amount": "125.50"},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 422
+    assert "JPY supports at most 0 decimal places" in response.json()["detail"]
+    assert session.committed is False
 
 
 def test_update_transaction_returns_not_found_for_unowned_transaction(user) -> None:

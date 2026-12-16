@@ -4,18 +4,19 @@
 
 MoneyMind is a personal finance management platform built around Telegram. It combines income and expense tracking, budgeting, financial analytics, and intelligent insights.
 
-## Planned features
+## Current product capabilities
 
-- Income and expense tracking
-- Custom transaction categories
-- Multiple financial accounts
-- Budget management
-- Recurring transactions
-- Financial statistics and analytics
-- Telegram Bot integration
-- Telegram Mini App
-- Receipt recognition (OCR)
-- AI-powered financial insights
+- Income and expense tracking across multiple accounts
+- Custom transaction categories and historical transaction dates
+- Account-specific currencies and currency-aware summaries
+- Category budgets with active-period spending, remaining limits and 80% warnings
+- Financial goals with target progress and a contribution ledger
+- Recurring income and expense rules with weekly, monthly and yearly schedules
+- Cash-flow forecast with event-level and end-of-month account balances
+- Net-worth calculation with assets and liabilities grouped by currency
+- Statistical unusual-spending signals based on the user's own transaction history
+- Telegram reminders for recurring events, budget thresholds and unusual spending
+- Telegram Bot and authenticated Telegram Mini App
 
 ## Technology stack
 
@@ -97,23 +98,23 @@ docker-compose.yml
 4. Start PostgreSQL and the API, then apply database migrations:
 
    ```bash
-   docker compose up --build -d db api
-   docker compose exec api alembic upgrade head
+   docker compose -p moneymind up --build -d db api
+   docker compose -p moneymind exec api alembic upgrade head
    ```
 
 5. Start the Mini App frontend:
 
    ```bash
-   docker compose up --build -d frontend
+   docker compose -p moneymind up --build -d frontend
    ```
 
-   Open http://localhost:5173. The current frontend is an interactive preview with sample data. It is not yet connected to the authenticated transaction API.
+   The frontend is served at http://localhost:5173. For authenticated use, open the Mini App from the Telegram bot menu; a normal browser tab does not provide Telegram initData. Set TELEGRAM_WEBAPP_URL to the HTTPS URL exposed by your deployment or development tunnel.
 
 6. Start the Telegram bot:
 
    ```bash
-   docker compose --profile telegram up --build -d bot
-   docker compose logs -f bot
+   docker compose -p moneymind --profile telegram up --build -d bot
+   docker compose -p moneymind logs -f bot
    ```
 
    Send `/start` to your bot in Telegram. The first launch creates a user record; repeated `/start` commands reuse the same account.
@@ -129,16 +130,23 @@ docker-compose.yml
    | `/history` | Show the latest 10 transactions | `/history` |
    | `/help` | Show available commands | `/help` |
 
-   Amounts support up to four decimal places. The current bot version supports one account per user.
+   Amounts support up to four decimal places. The `/account` command creates the initial account; additional accounts can be managed in the authenticated Mini App.
 
 ### Transaction API
 
-The authenticated transaction endpoints are:
+The authenticated API includes:
 
-- `GET /api/v1/transactions` — list the current user's transactions. Supports `limit` (1–100) and `offset`.
-- `POST /api/v1/transactions` — create an income or expense for the current user's first account.
+- `/api/v1/transactions` — transaction history and create/update/delete operations.
+- `/api/v1/planning/budgets` — create, update and remove category budgets.
+- `/api/v1/planning/goals` — goals, contribution history and goal contributions.
+- `/api/v1/planning/net-worth` — assets and liabilities grouped by currency.
+- `/api/v1/planning/liabilities` — liability management.
+- `/api/v1/planning/cash-flow` — recurring cash-flow events, projected balances and month-end checkpoints.
+- `/api/v1/planning/anomalies` — personal spending signals with minimum sample-size safeguards.
+- `/api/v1/planning/notifications/preferences` — notification preferences.
+- `/api/v1/recurring-payments` — recurring income and expense rules, forecasts and occurrence recording.
 
-Every request must include the `X-Telegram-Init-Data` header provided by Telegram Mini Apps. The API validates Telegram's HMAC signature and `auth_date`, then scopes database queries to the registered Telegram user. A user must send `/start` to the bot and create an account before adding transactions. The frontend preview does not yet send this header or call these endpoints.
+Every Mini App request includes the `X-Telegram-Init-Data` header. The API validates Telegram's HMAC signature and `auth_date`, then scopes data access to the authenticated Telegram user. The bot's background worker checks payment reminders, budget warnings and unusual-spending alerts every five minutes. Notification delivery records prevent repeat alerts for the same event.
 
 API documentation:
 
@@ -161,7 +169,7 @@ python -m pytest
 
 ## Development status
 
-Under active development. The backend includes PostgreSQL user, account and transaction models, Telegram bot finance commands, Telegram Mini App initData verification, and authenticated transaction endpoints. The responsive React Mini App currently contains interactive screens with demonstration data. Connecting those screens to the authenticated API is the next development step.
+The financial-planning feature set is implemented on the `feat/financial-planning-suite` branch. Backend CI applies all Alembic migrations, checks migration drift, runs the test suite with coverage enforcement, and runs Ruff. Frontend CI builds the React application. The branch is not merged into the default branch; review and deployment configuration are still required before a public release.
 
 ## License
 
