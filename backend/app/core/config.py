@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -9,6 +10,8 @@ class Settings(BaseSettings):
     debug: bool = False
     api_v1_prefix: str = "/api/v1"
     database_url: str = "postgresql+asyncpg://moneymind:moneymind@localhost:5432/moneymind"
+    telegram_bot_token: SecretStr | None = None
+    telegram_webapp_url: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",

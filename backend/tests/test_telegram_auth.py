@@ -98,7 +98,7 @@ async def test_auth_dependency_rejects_missing_init_data(monkeypatch) -> None:
 
     monkeypatch.setattr(settings, "telegram_bot_token", None)
     with pytest.raises(HTTPException) as error:
-        await get_current_telegram_user(None, object())
+        await get_current_telegram_user(object(), None)
     assert error.value.status_code == 401
 
 
@@ -112,7 +112,7 @@ async def test_auth_dependency_rejects_invalid_init_data(monkeypatch) -> None:
 
     monkeypatch.setattr(settings, "telegram_bot_token", SecretStr(BOT_TOKEN))
     with pytest.raises(HTTPException) as error:
-        await get_current_telegram_user("hash=invalid", object())
+        await get_current_telegram_user(object(), "hash=invalid")
     assert error.value.status_code == 401
 
 
@@ -129,11 +129,11 @@ async def test_auth_dependency_rejects_unregistered_user(monkeypatch) -> None:
             return None
 
     monkeypatch.setattr(settings, "telegram_bot_token", SecretStr(BOT_TOKEN))
-    init_data = signed_init_data(auth_date=1_700_000_100)
     monkeypatch.setattr("app.core.telegram_auth.time.time", lambda: 1_700_000_100)
+    init_data = signed_init_data(auth_date=1_700_000_100)
 
     with pytest.raises(HTTPException) as error:
-        await get_current_telegram_user(init_data, Session())
+        await get_current_telegram_user(Session(), init_data)
     assert error.value.status_code == 403
 
 
@@ -154,6 +154,6 @@ async def test_auth_dependency_returns_registered_user(monkeypatch) -> None:
     monkeypatch.setattr("app.core.telegram_auth.time.time", lambda: 1_700_000_100)
     init_data = signed_init_data(auth_date=1_700_000_100)
 
-    result = await get_current_telegram_user(init_data, Session())
+    result = await get_current_telegram_user(Session(), init_data)
 
     assert result is expected_user
