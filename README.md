@@ -169,7 +169,7 @@ python -m pytest
 
 ## Development status
 
-The financial-planning feature set is implemented on the `feat/financial-planning-suite` branch. Backend CI applies all Alembic migrations, checks migration drift, runs the test suite with coverage enforcement, and runs Ruff. Frontend CI builds the React application. The branch is not merged into the default branch; review and deployment configuration are still required before a public release.
+The financial-planning feature set is present on the default `main` branch. Backend CI applies Alembic migrations, checks migration drift, runs the test suite with coverage enforcement, and runs Ruff. Frontend CI builds the React application. [CI runs](https://github.com/S1nuso1d/MoneyMind/actions). Deployment configuration and production acceptance are still required before a public release.
 
 ## License
 
